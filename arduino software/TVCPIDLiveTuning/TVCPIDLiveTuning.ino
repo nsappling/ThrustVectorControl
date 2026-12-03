@@ -95,8 +95,12 @@ Servo esc;
 const float COUNTS_PER_DEG = 1000.0f / 240.0f;
 const int   SERVO_CENTER   = 500;
 
-// The old sketch allowed 400..600 = +/-24 degrees. "limit" can't exceed that.
-const float LIMIT_MAX_DEG = 24.0f;
+// Hard ceiling for "limit" [deg]. The servo itself can do +/-120, but the
+// fan hits the body / guards / wires well before that.
+// CHECK CLEARANCE before using more than 24 (the old sketch's 400..600 range,
+// already run on the rocket): EDF unplugged, "limit 30", then "l" and "r",
+// and look for anything touching at full tilt.
+const float LIMIT_MAX_DEG = 45.0f;
 
 // Servo move time in each packet. The old sketch used 200 ms, which is fine
 // for manual moves but makes the servo lag far behind a controller. 20 ms
@@ -172,7 +176,7 @@ const uint32_t TUNE_MAGIC = 0x54564331;   // "TVC1"
 const Tune TUNE_DEFAULTS = {
   TUNE_MAGIC,
   2.0f, 0.0f, 0.20f,   // kp, ki, kd
-  14.0f,               // limit deg
+  24.0f,               // limit deg (old sketch's proven 400..600 range)
   30.0f,               // trip deg
   0,                   // trim
   1,                   // dir
@@ -233,9 +237,9 @@ size_t commandLength = 0;
 
 void sendServo(int position) {
 
-  // Never outside the old sketch's proven +/-24 degree window
-  int lo = SERVO_CENTER - (int)(LIMIT_MAX_DEG * COUNTS_PER_DEG);
-  int hi = SERVO_CENTER + (int)(LIMIT_MAX_DEG * COUNTS_PER_DEG);
+  // Never past the hard ceiling (LIMIT_MAX_DEG either side of trimmed center)
+  int lo = SERVO_CENTER + tune.trim - (int)(LIMIT_MAX_DEG * COUNTS_PER_DEG);
+  int hi = SERVO_CENTER + tune.trim + (int)(LIMIT_MAX_DEG * COUNTS_PER_DEG);
   position = constrain(position, lo, hi);
 
   uint8_t packet[10] = {
@@ -553,7 +557,7 @@ void printHelp() {
   Serial.println("  ki 0.5");
   Serial.println("  kd 0.3");
   Serial.println("  ref 0           setpoint tilt, deg (-10..10)");
-  Serial.println("  limit 14        max fan tilt, deg (1..24)");
+  Serial.println("  limit 24        max fan tilt, deg (1..45)");
   Serial.println("  trip 30         stop EDF past this tilt, deg");
   Serial.println("  flip            reverse servo direction");
   Serial.println("  trim 10         shift servo center, counts (-100..100)");

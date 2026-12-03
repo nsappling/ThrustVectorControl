@@ -16,10 +16,26 @@ This is the single source of truth. `firmware/flight_computer/config.h` must mat
 
 **VIN is not connected.** It's joined to USB 5 V on the board. Never connect another 5 V source (such as the ESC's BEC) to VIN while USB is plugged in.
 
+## Exhibit interface (joystick + LCD)
+Used by `arduino software/TVCExhibitJoystick` only. `flight_computer` doesn't use these pins yet. Not yet in `tvc_harness.yml`.
+
+| Teensy pin | Direction | Connects to | Level |
+|---|---|---|---|
+| 14 (A0) | analog in | Joystick VRx | 0–3.3 V |
+| 15 (A1) | analog in | Joystick VRy | 0–3.3 V |
+| 16 | in, pull-up | Joystick SW (to GND when pressed) | 3.3 V |
+| 3.3V | power out | Joystick "+5V" pin. ⚠️ **Must be 3.3 V, not 5 V**: the Teensy analog pins max out at 3.3 V. | 3.3 V |
+| 5 | out | LCD1602 pin 4, RS | 3.3 V into a 5 V LCD [VERIFY] |
+| 6 | out | LCD1602 pin 6, E | 3.3 V into a 5 V LCD [VERIFY] |
+| 9, 10, 11, 12 | out | LCD1602 pins 11–14, DB4–DB7 (4-bit mode; DB0–DB3 unconnected) | 3.3 V into a 5 V LCD [VERIFY] |
+| VIN (USB 5 V) | power out | LCD1602 VCC (pin 2), backlight LED+ (pin 15), contrast pot top | 5 V |
+| GND | — | LCD VSS (1), **R/W (5)**, LED− (16), contrast pot bottom; joystick GND | |
+
+LCD pin 3 (VEE, contrast) goes to the wiper of a 10 kΩ pot. **R/W must be tied to GND**, so the 5 V LCD never drives its data pins and can't put 5 V on the Teensy. The LCD's datasheet asks for a logic-high input of at least 0.7 × VDD (3.5 V at 5 V), which is above the Teensy's 3.3 V. This usually works in practice but isn't guaranteed [VERIFY]. If the screen shows garbage, add a 5 V-powered 74AHCT125 or 74HCT245 buffer on the 6 LCD signal lines.
+
 ## Reserved for later
 | Pin | Planned use |
 |---|---|
 | 3 | GY-521 INT (data-ready). Not wired: the firmware polls the IMU every loop instead. `PIN_IMU_INT` stays reserved in `config.h`. |
 | 4 | Arm switch / E-stop sense input (pull-up, active low) |
-| 14 (A0), 15 (A1) | Analog joystick, if it ever moves to the Teensy |
 | 0 (RX1), 1 (TX1) | Spare UART |

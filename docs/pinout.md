@@ -21,8 +21,8 @@ Used by `arduino software/TVCExhibitJoystick` only. `flight_computer` doesn't us
 
 | Teensy pin | Direction | Connects to | Level |
 |---|---|---|---|
-| 14 (A0) | analog in | Joystick VRx | 0–3.3 V |
-| 15 (A1) | analog in | Joystick VRy | 0–3.3 V |
+| 14 (A0) | analog in | Joystick VRx: **not connected**, only VRy is used (left/right) | 0–3.3 V |
+| 15 (A1) | analog in | Joystick VRy (left/right steering) | 0–3.3 V |
 | 16 | in, pull-up | Joystick SW (to GND when pressed) | 3.3 V |
 | 3.3V | power out | Joystick "+5V" pin. ⚠️ **Must be 3.3 V, not 5 V**: the Teensy analog pins max out at 3.3 V. | 3.3 V |
 | 5 | out | LCD1602 pin 4, RS | 3.3 V into a 5 V LCD [VERIFY] |

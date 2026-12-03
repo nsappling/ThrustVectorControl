@@ -46,11 +46,11 @@
  * JOYSTICK (5 pins: GND, +5V, VRx, VRy, SW):
  *   GND  -> Teensy GND
  *   +5V  -> Teensy 3.3V      !!! NOT 5 V. Teensy analog pins max 3.3 V.
- *   VRx  -> Teensy pin 14 (A0)
+ *   VRx  -> not connected (only VRy is used)
  *   VRy  -> Teensy pin 15 (A1)
  *   SW   -> Teensy pin 16    (button to GND, internal pull-up)
- *   Which stick direction is "left/right" depends on how it's mounted:
- *   use "joyaxis x|y" and "joyflip".
+ *   If pushing the stick left steers the fan right, type "joyflip".
+ *   (VRx on pin 14 + "joyaxis x" also works, if ever needed.)
  *
  * LCD1602 (16 pins, 4-bit mode: DB0-DB3 unused):
  *   1  VSS  -> GND
@@ -204,7 +204,7 @@ const Tune TUNE_DEFAULTS = {
   2,                   // axis Z
   20.0f,               // exhibit throttle %
   60,                  // exhibit session seconds
-  0,                   // joystick X axis
+  1,                   // joystick Y axis (VRy, pin 15): the only one wired
   1                    // joystick not flipped
 };
 

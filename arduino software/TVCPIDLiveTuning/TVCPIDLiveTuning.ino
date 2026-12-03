@@ -24,7 +24,8 @@
  *   - "plot" mode for the Arduino IDE Serial Plotter, to SEE the response.
  *   - Servo direction flip, center trim and IMU axis, all as commands.
  *
- * NOT TESTED ON HARDWARE YET. Compiled for Teensy 4.1 only.
+ * TESTED ON THE ROCKET (Dec 2026): control works, gains still being tuned.
+ * Gains live in EEPROM ('save'); type 'set' to see them.
  *
  * ============================================================
  * WIRING (identical to ServoEDFGyroIntegrationTestingWRamping)
@@ -100,7 +101,7 @@ const int   SERVO_CENTER   = 500;
 // CHECK CLEARANCE before using more than 24 (the old sketch's 400..600 range,
 // already run on the rocket): EDF unplugged, "limit 30", then "l" and "r",
 // and look for anything touching at full tilt.
-const float LIMIT_MAX_DEG = 45.0f;
+const float LIMIT_MAX_DEG = 90.0f;   // team raised to 90 after clearance checks
 
 // Servo move time in each packet. The old sketch used 200 ms, which is fine
 // for manual moves but makes the servo lag far behind a controller. 20 ms
@@ -120,7 +121,7 @@ const int ESC_MAX_US = 2000;
 
 // Max throttle command. WATCH THE WATT METER: the EDF branch fuse is 15 A.
 // Step up 10, 15, 20 ... and stop raising it around 12 A.
-const float MAX_THROTTLE = 50.0f;
+const float MAX_THROTTLE = 60.0f;   // team raised to 60. Fuse is still 15 A: watch the meter.
 
 // Ramp: 2 us every 50 ms = 4 % per second, up AND down.
 // Slow ramp-down keeps the fan from back-feeding the PSU when stopping.
@@ -177,7 +178,7 @@ const Tune TUNE_DEFAULTS = {
   TUNE_MAGIC,
   2.0f, 0.0f, 0.20f,   // kp, ki, kd
   24.0f,               // limit deg (old sketch's proven 400..600 range)
-  30.0f,               // trip deg
+  45.0f,               // trip deg
   0,                   // trim
   1,                   // dir
   2                    // axis Z: the one that read correctly in the old sketch
@@ -557,15 +558,17 @@ void printHelp() {
   Serial.println("  ki 0.5");
   Serial.println("  kd 0.3");
   Serial.println("  ref 0           setpoint tilt, deg (-10..10)");
-  Serial.println("  limit 24        max fan tilt, deg (1..45)");
-  Serial.println("  trip 30         stop EDF past this tilt, deg");
+  Serial.print("  limit 24        max fan tilt, deg (1..");
+  Serial.print(LIMIT_MAX_DEG, 0); Serial.println(")");
+  Serial.println("  trip 45         stop EDF past this tilt, deg");
   Serial.println("  flip            reverse servo direction");
   Serial.println("  trim 10         shift servo center, counts (-100..100)");
   Serial.println("  axis z          IMU axis it pivots about (x/y/z)");
   Serial.println("  zero            hold UPRIGHT + still: set 0 deg");
   Serial.println("EDF:");
   Serial.println("  arm             unlock throttle");
-  Serial.println("  throttle 15     ramp to 15% (0..50)");
+  Serial.print("  throttle 15     ramp to 15% (0..");
+  Serial.print(MAX_THROTTLE, 0); Serial.println(")");
   Serial.println("  stop            ramp down to 0 (normal stop)");
   Serial.println("  estop / disarm  INSTANT cut (emergency only)");
   Serial.println("SETTINGS:");
@@ -701,11 +704,11 @@ void handleCommand(char *cmd) {
     if (edfSpinning()) { Serial.println("ERROR: Throttle must be at zero."); return; }
     if (!imuOK) { Serial.println("ERROR: IMU not working."); return; }
     armed = true;
-    Serial.println("EDF ARMED. 'throttle <0-50>' to spin, 'stop' to ramp down.");
+    Serial.println("EDF ARMED. 'throttle <percent>' to spin, 'stop' to ramp down.");
   }
   else if (!strcmp(cmd, "throttle")) {
-    if (!hasNum || v < 0.0f) { Serial.println("ERROR: throttle 0 through 50"); return; }
-    if (v > MAX_THROTTLE) { Serial.println("ERROR: Maximum throttle is 50%."); return; }
+    if (!hasNum || v < 0.0f) { Serial.print("ERROR: throttle 0 through "); Serial.println(MAX_THROTTLE, 0); return; }
+    if (v > MAX_THROTTLE) { Serial.print("ERROR: Maximum throttle is "); Serial.print(MAX_THROTTLE, 0); Serial.println("%."); return; }
     setThrottleTarget(v);
   }
   else if (!strcmp(cmd, "stop")) {

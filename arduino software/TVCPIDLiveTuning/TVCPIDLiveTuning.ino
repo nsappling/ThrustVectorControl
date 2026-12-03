@@ -33,6 +33,14 @@
  *     Tilt reads -38.0 on the arm and 0.0 upright. "zero" redoes it (on the
  *     arm); "zero up" is the old hold-it-upright method, for re-measuring.
  *     POWER IT UP WITH THE ROCKET ON THE RIGHT ARM AND NOBODY TOUCHING IT.
+ *   - HALL SENSOR CHECK (TLE4961-3L latch on pin 3, magnet's SOUTH face at
+ *     the sensor when the rocket rests on the RIGHT arm): zeroing on the
+ *     arm only happens when the sensor says it's there. Also zeroes itself
+ *     automatically when it lands on the arm (fan off, PID off, still).
+ *     The sensor is a LATCH: after the south pole it stays LOW even once
+ *     the rocket leaves the arm, until a NORTH pole passes it. So manual
+ *     "zero" also checks the IMU agrees it's near -38. "zero force" skips
+ *     both checks (sensor unplugged / broken).
  *
  * NOT TESTED ON HARDWARE YET. Compiled for Teensy 4.1 only.
  *
@@ -54,6 +62,12 @@
  *   Signal -> Teensy pin 2      GND -> Teensy GND
  *   BEC red wire: disconnected and insulated.
  *   Power: external 12 V supply (15 A fused branch).
+ *
+ * HALL LATCH (Infineon TLE4961-3L):
+ *   red   -> Teensy VIN (5 V)
+ *   black -> Teensy GND
+ *   white -> Teensy pin 3 (internal pull-up to 3.3 V; NEVER pull up to 5 V)
+ *   LOW = south pole seen (on the right arm), HIGH = power-up / north pole.
  *
  * JOYSTICK MODULE:
  *   +5V -> Teensy 3.3V (NOT 5 V: Teensy 4.1 pins are not 5 V tolerant)
@@ -168,6 +182,19 @@ const float REST_ARM_DEG = -38.0f;
 // this = someone's touching it / it's still rocking: zero is rejected.
 const float ZERO_MAX_STD_DPS = 1.5f;
 
+// Hall latch: LOW when the magnet's south pole is at the sensor (on the arm).
+const int HALL_PIN = 3;
+
+// Auto-zero when the rocket lands on the arm: wait this long after the
+// sensor goes LOW (let it stop bouncing), then try once a second until it
+// succeeds or this window runs out.
+const unsigned long AUTO_ZERO_SETTLE_MS = 1500;
+const unsigned long AUTO_ZERO_WINDOW_MS = 10000;
+
+// Manual "zero" after an earlier zero: Tilt must already read within this
+// many degrees of REST_ARM_DEG. Catches a stale LOW from the latch.
+const float ARM_CHECK_DEG = 6.0f;
+
 
 // ============================================================
 // 3. ESC SETTINGS (same as the old sketch)
@@ -275,6 +302,12 @@ float accOffsetDeg = 0.0f;        // accel angle that means "upright"
 float thetaDeg = 0.0f;            // filtered tilt
 float rateDps = 0.0f;             // gyro rate, bias removed
 float rateFilt = 0.0f;            // low-passed rate for the D term
+
+// Hall latch
+int   hallLast = HIGH;                // last reading
+bool  autoZeroPending = false;        // just landed on the arm: zero when settled
+unsigned long hallEdgeMs = 0;         // when it went LOW
+unsigned long autoZeroNextMs = 0;     // next auto-zero attempt
 
 // ESC
 int   currentPulse = ESC_MIN_US;
@@ -531,9 +564,28 @@ bool imuReadyToZero() {
   return imuOK;
 }
 
-// MAIN METHOD: rocket resting on the RIGHT arm, still. Nothing checks
-// that it's really on the arm: if it isn't, every angle is off.
-bool zeroOnRest() {
+bool hallOnArm() { return digitalRead(HALL_PIN) == LOW; }
+
+// MAIN METHOD: rocket resting on the RIGHT arm, still.
+// Checks (unless force): the Hall sensor says it's on the arm, and if it
+// was zeroed before, the IMU agrees it's near REST_ARM_DEG.
+bool zeroOnRest(bool force) {
+  if (!force) {
+    if (!hallOnArm()) {
+      Serial.println("ERROR: Hall sensor says it's NOT on the right arm (reads HIGH).");
+      Serial.println("       Rest it on the right arm. ('zero force' skips this check.)");
+      return false;
+    }
+    if (zeroed && fabsf(thetaDeg - REST_ARM_DEG) > ARM_CHECK_DEG) {
+      Serial.print("ERROR: Tilt reads ");
+      Serial.print(thetaDeg, 1);
+      Serial.print(", not ~");
+      Serial.print(REST_ARM_DEG, 1);
+      Serial.println(". Not on the arm? (The latch can stay LOW after it leaves.)");
+      Serial.println("       Rest it on the right arm, or 'zero force' / 'zero up'.");
+      return false;
+    }
+  }
   if (!imuReadyToZero()) return false;
   Serial.println("Zeroing on RIGHT ARM: it must be resting there, don't touch it...");
   float a[3], g[3], wobble;
@@ -549,7 +601,39 @@ bool zeroOnRest() {
     return false;
   }
   applyZero(a, g, true);
+  autoZeroPending = false;
   return true;
+}
+
+// Watch the Hall latch. When it goes LOW (just landed on the arm), zero
+// automatically once it's settled, if the fan is off and PID is off.
+void updateHall() {
+  int h = digitalRead(HALL_PIN);
+  unsigned long now = millis();
+  if (h != hallLast) {
+    hallLast = h;
+    if (h == LOW) {
+      Serial.println("Hall: on the RIGHT ARM (south pole seen).");
+      autoZeroPending = true;
+      hallEdgeMs = now;
+      autoZeroNextMs = now + AUTO_ZERO_SETTLE_MS;
+    } else {
+      Serial.println("Hall: north pole seen (off the right arm).");
+      autoZeroPending = false;
+    }
+  }
+
+  if (!autoZeroPending) return;
+  if (now - hallEdgeMs > AUTO_ZERO_WINDOW_MS) {
+    autoZeroPending = false;
+    Serial.println("Auto-zero gave up (fan on, PID on, or never still). Type 'zero' when it's resting.");
+    return;
+  }
+  if (h == LOW && !edfSpinning() && !pidOn && (long)(now - autoZeroNextMs) >= 0) {
+    autoZeroNextMs = now + 1000;
+    Serial.println("Auto-zero (landed on the right arm)...");
+    zeroOnRest(true);   // fresh LOW edge = really on the arm; stillness still checked
+  }
 }
 
 // OLD METHOD: hold it exactly UPRIGHT and still. Use it to re-measure
@@ -755,6 +839,7 @@ void printStatus() {
   Serial.print(" | Mode: ");  Serial.print(pidOn ? "AUTO (PID)" : "MANUAL");
   Serial.print(" | Joy: ");   Serial.print(joystickDeg(), 1);
   Serial.print(" | Zeroed: "); Serial.print(!zeroed ? "NO" : zeroWasRest ? "arm" : "upright");
+  Serial.print(" | Hall: ");   Serial.print(hallOnArm() ? "ARM" : "-");
   Serial.print(" | EDF: ");   Serial.print(pct, 1);
   Serial.print("% -> ");      Serial.print(targetThrottle, 1);
   Serial.print("% | Armed: "); Serial.println(armed ? "YES" : "NO");
@@ -792,6 +877,8 @@ void printHelp() {
   Serial.println("ZEROING (rocket on the RIGHT arm = -38.0 deg):");
   Serial.println("  (at boot)       zeroes itself: power up ON THE ARM, hands off");
   Serial.println("  zero            re-zero now: resting on the RIGHT arm, still");
+  Serial.println("                  (needs Hall = on arm; also auto when it lands there)");
+  Serial.println("  zero force      same, but skip the Hall / angle checks");
   Serial.println("  zero up         old way: hold UPRIGHT + still (re-measuring)");
   Serial.println("EDF:");
   Serial.println("  arm             unlock throttle");
@@ -924,8 +1011,9 @@ void handleCommand(char *cmd) {
     if (edfSpinning()) { Serial.println("ERROR: not while the EDF runs."); return; }
     setPID(false);
     if (!strcmp(arg, "up")) zeroUpright();
-    else if (*arg == '\0') zeroOnRest();
-    else Serial.println("ERROR: zero / zero up");
+    else if (!strcmp(arg, "force")) zeroOnRest(true);
+    else if (*arg == '\0') zeroOnRest(false);
+    else Serial.println("ERROR: zero / zero force / zero up");
   }
 
   // ---- EDF ----
@@ -1020,10 +1108,23 @@ void setup() {
   else            Serial.println("No saved settings: using defaults.");
   printSettings();
 
+  pinMode(HALL_PIN, INPUT_PULLUP);   // Hall latch output is open-drain
+  delay(5);
+  hallLast = digitalRead(HALL_PIN);
+
   imuOK = initializeIMU();
   if (imuOK) {
     delay(100);
-    zeroOnRest();   // assumes it's resting on the RIGHT arm at power-up
+    // Right after power-up the latch is fresh: LOW really means "on the arm"
+    if (hallOnArm()) {
+      if (!zeroOnRest(true)) {          // moving? keep retrying for a few seconds
+        autoZeroPending = true;
+        hallEdgeMs = millis();
+        autoZeroNextMs = millis() + 1000;
+      }
+    } else {
+      Serial.println("Hall sensor: NOT on the right arm. Rest it there: it zeroes itself.");
+    }
   } else {
     Serial.println("ERROR: MPU6050 not found. Check SDA=18, SCL=19, 3.3V, GND.");
   }
@@ -1036,7 +1137,7 @@ void setup() {
 
   printHelp();
   Serial.println("Ready. MANUAL mode (PID OFF): joystick moves the fan, button starts PID.");
-  if (!zeroed) Serial.println("NOT ZEROED: rest it on the RIGHT arm, hands off, and type 'zero'.");
+  if (!zeroed) Serial.println("NOT ZEROED: rest it on the RIGHT arm, hands off (auto), or type 'zero'.");
 
   lastRampUpdate = millis();
   lastServoSend = millis();
@@ -1053,6 +1154,7 @@ void loop() {
 
   readSerialCommands();
   updateButton();
+  updateHall();
   updateThrottleRamp();
 
   // Safety: Serial Monitor closed / USB unplugged while spinning -> ramp down

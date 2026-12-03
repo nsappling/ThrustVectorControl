@@ -17,13 +17,14 @@ This is the single source of truth. `firmware/flight_computer/config.h` must mat
 **VIN is joined to USB 5 V on the board.** It may be used as a 5 V *output* (the exhibit LCD below), but never connect another 5 V *source* (such as the ESC's BEC) to VIN while USB is plugged in.
 
 ## Exhibit interface (joystick + LCD)
-Used by `arduino software/TVCExhibitJoystick` only. `flight_computer` doesn't use these pins yet. Not yet in `tvc_harness.yml`.
+Joystick (14/15/16) and Hall latch (3): used by `arduino software/TVCPIDLiveTuning`. LCD (5/6/9–12): wiring planned, code not added yet. `flight_computer` doesn't use these pins. Not yet in `tvc_harness.yml`.
 
 | Teensy pin | Direction | Connects to | Level |
 |---|---|---|---|
 | 14 (A0) | analog in | Joystick VRx: **not connected**, only VRy is used (left/right) | 0–3.3 V |
 | 15 (A1) | analog in | Joystick VRy (left/right steering) | 0–3.3 V |
 | 16 | in, pull-up | Joystick SW (to GND when pressed) | 3.3 V |
+| 3 | in, pull-up | Hall latch TLE4961-3L output (white). LOW = rocket on the RIGHT arm (magnet south pole). Open-drain: pull-up to 3.3 V only. Sensor red → VIN, black → GND. Used by `TVCPIDLiveTuning`. (Was the reserve for GY-521 INT, which isn't wired.) | 3.3 V |
 | 3.3V | power out | Joystick "+5V" pin. ⚠️ **Must be 3.3 V, not 5 V**: the Teensy analog pins max out at 3.3 V. | 3.3 V |
 | 5 | out | LCD1602 pin 4, RS | 3.3 V into a 5 V LCD [VERIFY] |
 | 6 | out | LCD1602 pin 6, E | 3.3 V into a 5 V LCD [VERIFY] |
@@ -36,6 +37,5 @@ LCD pin 3 (VEE, contrast) goes to the wiper of a 10 kΩ pot. **R/W must be tied 
 ## Reserved for later
 | Pin | Planned use |
 |---|---|
-| 3 | GY-521 INT (data-ready). Not wired: the firmware polls the IMU every loop instead. `PIN_IMU_INT` stays reserved in `config.h`. |
 | 4 | Arm switch / E-stop sense input (pull-up, active low) |
 | 0 (RX1), 1 (TX1) | Spare UART |

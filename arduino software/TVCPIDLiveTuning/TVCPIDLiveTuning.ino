@@ -23,9 +23,18 @@
  *     EEPROM so they survive a reboot.
  *   - "plot" mode for the Arduino IDE Serial Plotter, to SEE the response.
  *   - Servo direction flip, center trim and IMU axis, all as commands.
+ *   - JOYSTICK: the button toggles PID on (AUTOMATIC) / off (MANUAL).
+ *     Boots in MANUAL (PID off). In MANUAL the stick's Y axis tilts the
+ *     fan (stick released = fan centered). In AUTOMATIC the stick is ignored.
+ *   - RIGHT-ARM ZEROING: no holding it upright. Resting on the RIGHT ARM,
+ *     the rocket is a fixed REST_ARM_DEG (-38.0, measured with a level)
+ *     from upright. At boot it zeroes itself there: gyro bias from the
+ *     stillness, and "upright" = arm position + 38 deg. So after zeroing,
+ *     Tilt reads -38.0 on the arm and 0.0 upright. "zero" redoes it (on the
+ *     arm); "zero up" is the old hold-it-upright method, for re-measuring.
+ *     POWER IT UP WITH THE ROCKET ON THE RIGHT ARM AND NOBODY TOUCHING IT.
  *
- * TESTED ON THE ROCKET (Dec 2026): control works, gains still being tuned.
- * Gains live in EEPROM ('save'); type 'set' to see them.
+ * NOT TESTED ON HARDWARE YET. Compiled for Teensy 4.1 only.
  *
  * ============================================================
  * WIRING (identical to ServoEDFGyroIntegrationTestingWRamping)
@@ -45,6 +54,13 @@
  *   Signal -> Teensy pin 2      GND -> Teensy GND
  *   BEC red wire: disconnected and insulated.
  *   Power: external 12 V supply (15 A fused branch).
+ *
+ * JOYSTICK MODULE:
+ *   +5V -> Teensy 3.3V (NOT 5 V: Teensy 4.1 pins are not 5 V tolerant)
+ *   GND -> Teensy GND
+ *   VRY -> Teensy pin 15 (A1)
+ *   SW  -> Teensy pin 16 (internal pull-up; pressed = LOW)
+ *   VRX -> not used
  *
  * ============================================================
  * HOW THE CONTROLLER WORKS (short version)
@@ -101,7 +117,7 @@ const int   SERVO_CENTER   = 500;
 // CHECK CLEARANCE before using more than 24 (the old sketch's 400..600 range,
 // already run on the rocket): EDF unplugged, "limit 30", then "l" and "r",
 // and look for anything touching at full tilt.
-const float LIMIT_MAX_DEG = 90.0f;   // team raised to 90 after clearance checks
+const float LIMIT_MAX_DEG = 90.0f;
 
 // Servo move time in each packet. The old sketch used 200 ms, which is fine
 // for manual moves but makes the servo lag far behind a controller. 20 ms
@@ -113,6 +129,47 @@ const unsigned long SERVO_UPDATE_MS = 20;
 
 
 // ============================================================
+// 2b. JOYSTICK SETTINGS
+// ============================================================
+
+const int JOY_Y_PIN  = 15;   // VRY (A1)
+const int JOY_SW_PIN = 16;   // SW, pressed = LOW
+
+// Stick travel near center that counts as "centered" (fraction of full
+// travel). Cheap joysticks don't spring back to exactly the same spot.
+const float JOY_DEADBAND = 0.08f;
+
+// Smoothing on the stick reading, per 5 ms control step (0..1, lower =
+// smoother but laggier). 0.2 is roughly a 7 Hz low-pass.
+const float JOY_ALPHA = 0.2f;
+
+// In MANUAL mode the stick only takes over the servo once it moves this
+// much, so serial commands like "servo 5" or "l" aren't overwritten by a
+// stick that's just sitting there.
+const float JOY_CHANGE_DEG = 0.5f;
+
+// Set true if pushing the stick up tilts the fan the wrong way.
+const bool JOY_INVERT = false;
+
+// Button debounce time.
+const unsigned long JOY_DEBOUNCE_MS = 30;
+
+
+// ============================================================
+// 2c. RIGHT-ARM ZEROING
+// ============================================================
+
+// Tilt when resting on the RIGHT arm [deg], measured: "zero up" held
+// upright with a level, then rested on the arm -> -38.0. Re-measure the
+// same way if the arm / stand ever changes.
+const float REST_ARM_DEG = -38.0f;
+
+// Gyro wobble allowed while zeroing on the arm [deg/s, std dev]. More than
+// this = someone's touching it / it's still rocking: zero is rejected.
+const float ZERO_MAX_STD_DPS = 1.5f;
+
+
+// ============================================================
 // 3. ESC SETTINGS (same as the old sketch)
 // ============================================================
 
@@ -121,7 +178,7 @@ const int ESC_MAX_US = 2000;
 
 // Max throttle command. WATCH THE WATT METER: the EDF branch fuse is 15 A.
 // Step up 10, 15, 20 ... and stop raising it around 12 A.
-const float MAX_THROTTLE = 60.0f;   // team raised to 60. Fuse is still 15 A: watch the meter.
+const float MAX_THROTTLE = 60.0f;
 
 // Ramp: 2 us every 50 ms = 4 % per second, up AND down.
 // Slow ramp-down keeps the fan from back-feeding the PSU when stopping.
@@ -169,7 +226,11 @@ struct Tune {
   uint8_t axis;       // gyro axis the rocket pivots about: 0=X 1=Y 2=Z
 };
 
-const uint32_t TUNE_MAGIC = 0x54564331;   // "TVC1"
+// Older saves ("TVC1", and "TVC2" from the hall-sensor version, which only
+// added a field at the end) have the same layout and still load.
+const uint32_t TUNE_MAGIC    = 0x54564333;   // "TVC3"
+const uint32_t TUNE_MAGIC_V1 = 0x54564331;
+const uint32_t TUNE_MAGIC_V2 = 0x54564332;
 
 // Starting values. Deliberately gentle: tune up from here.
 // (The MATLAB sim's estimate is roughly kp 5, kd 0.6 at much higher thrust
@@ -177,7 +238,7 @@ const uint32_t TUNE_MAGIC = 0x54564331;   // "TVC1"
 const Tune TUNE_DEFAULTS = {
   TUNE_MAGIC,
   2.0f, 0.0f, 0.20f,   // kp, ki, kd
-  24.0f,               // limit deg (old sketch's proven 400..600 range)
+  90.0f,               // limit deg: full LIMIT_MAX_DEG (old proven value was 24)
   45.0f,               // trip deg
   0,                   // trim
   1,                   // dir
@@ -206,7 +267,10 @@ unsigned long lastServoSend = 0;
 bool  imuOK = false;
 int   imuMisses = 0;
 float gyroBias[3] = {0, 0, 0};    // deg/s, from "zero"
-float accUpright[3] = {0, 0, 1};  // averaged accel at "zero" (raw units)
+bool  zeroed = false;             // no PID / arming until this is true
+bool  zeroWasRest = false;        // last zero: true = on right arm, false = upright
+bool  seedTheta = true;           // next IMU read sets tilt straight from accel
+float accZero[3] = {0, 0, 1};     // averaged accel at the last zero (raw units)
 float accOffsetDeg = 0.0f;        // accel angle that means "upright"
 float thetaDeg = 0.0f;            // filtered tilt
 float rateDps = 0.0f;             // gyro rate, bias removed
@@ -218,6 +282,15 @@ int   targetPulse = ESC_MIN_US;
 float targetThrottle = 0.0f;
 bool  armed = false;
 unsigned long lastRampUpdate = 0;
+
+// Joystick
+float joyCenter = 512.0f;     // raw reading at rest, measured at boot
+float joyRaw = 512.0f;        // smoothed raw reading
+float joyLastDeg = 0.0f;      // last fan angle the stick commanded
+bool  joyApplyNow = false;    // apply stick immediately (just entered MANUAL)
+int   btnStable = HIGH;       // debounced button state
+int   btnLastRead = HIGH;
+unsigned long btnChangeMs = 0;
 
 // Output
 enum PrintMode { PRINT_STATUS, PRINT_PLOT, PRINT_QUIET };
@@ -400,43 +473,105 @@ float wrap180(float d) {
   return d;
 }
 
-// "Upright" = the accel direction measured during zeroUpright().
-// Recomputed when the axis changes, so no re-zero is needed for that.
+// Accel angle that means "upright". The zero was taken either upright
+// (angle there = 0) or on the right arm (angle there = REST_ARM_DEG).
+// Example: arm zero, accel reads A on the arm -> upright is A - (-38) =
+// A + 38, so Tilt = -38 on the arm and 0 upright.
+// Recomputed when the axis changes: no re-zero needed.
 void updateAccOffset() {
-  accOffsetDeg = accelAngleDeg(accUpright);
-  thetaDeg = 0.0f;
+  float angleAtZero = zeroWasRest ? REST_ARM_DEG : 0.0f;
+  accOffsetDeg = accelAngleDeg(accZero) - angleAtZero;
+  seedTheta = true;
 }
 
-// Hold the rocket UPRIGHT and STILL. Averages ~1 s of data: gyro bias on
-// all axes, and what "upright" looks like to the accelerometer.
-bool zeroUpright() {
-  Serial.println("Zeroing: hold the rocket UPRIGHT and STILL...");
-  float accSum[3] = {0, 0, 0}, gyroSum[3] = {0, 0, 0};
+// Average ~1 s of IMU data. gyroStd = worst axis wobble [deg/s].
+// Returns false if the IMU didn't answer.
+bool averageIMU(float acc[3], float gyro[3], float &gyroStd) {
+  float aS[3] = {0, 0, 0}, gS[3] = {0, 0, 0}, gSq[3] = {0, 0, 0};
   int good = 0;
   for (int i = 0; i < 200; i++) {
     float a[3], g[3];
     if (readIMU(a, g)) {
-      for (int j = 0; j < 3; j++) { accSum[j] += a[j]; gyroSum[j] += g[j]; }
+      for (int j = 0; j < 3; j++) { aS[j] += a[j]; gS[j] += g[j]; gSq[j] += g[j] * g[j]; }
       good++;
     }
     delay(5);
   }
-  if (good < 190) {
-    Serial.println("ERROR: IMU zeroing failed (check SDA/SCL/3.3V/GND).");
-    return false;
-  }
+  if (good < 190) return false;
+  gyroStd = 0.0f;
   for (int j = 0; j < 3; j++) {
-    accUpright[j] = accSum[j] / good;
-    gyroBias[j] = gyroSum[j] / good;
+    acc[j] = aS[j] / good;
+    gyro[j] = gS[j] / good;
+    float var = gSq[j] / good - gyro[j] * gyro[j];
+    gyroStd = max(gyroStd, sqrtf(max(var, 0.0f)));
   }
+  return true;
+}
+
+void applyZero(const float acc[3], const float gyro[3], bool atRest) {
+  for (int j = 0; j < 3; j++) { accZero[j] = acc[j]; gyroBias[j] = gyro[j]; }
+  zeroWasRest = atRest;
+  zeroed = true;
+  imuMisses = 0;
   updateAccOffset();
   rateFilt = 0.0f;
   integral = 0.0f;
-  Serial.print("Zeroed. Gyro bias X/Y/Z: ");
+  Serial.print(atRest ? "Zeroed on RIGHT ARM (Tilt there = " : "Zeroed UPRIGHT (Tilt there = ");
+  Serial.print(atRest ? REST_ARM_DEG : 0.0f, 1);
+  Serial.print(" deg). Gyro bias X/Y/Z: ");
   Serial.print(gyroBias[0], 2); Serial.print(" ");
   Serial.print(gyroBias[1], 2); Serial.print(" ");
   Serial.println(gyroBias[2], 2);
+}
+
+// Make sure the MPU is awake before zeroing (e.g. after a wiring fault).
+bool imuReadyToZero() {
+  if (!imuOK) imuOK = initializeIMU();
+  if (!imuOK) Serial.println("ERROR: MPU6050 not answering. Check SDA=18, SCL=19, 3.3V, GND.");
+  return imuOK;
+}
+
+// MAIN METHOD: rocket resting on the RIGHT arm, still. Nothing checks
+// that it's really on the arm: if it isn't, every angle is off.
+bool zeroOnRest() {
+  if (!imuReadyToZero()) return false;
+  Serial.println("Zeroing on RIGHT ARM: it must be resting there, don't touch it...");
+  float a[3], g[3], wobble;
+  if (!averageIMU(a, g, wobble)) {
+    imuOK = false;
+    Serial.println("ERROR: IMU zeroing failed (check SDA/SCL/3.3V/GND).");
+    return false;
+  }
+  if (wobble > ZERO_MAX_STD_DPS) {
+    Serial.print("ERROR: it was moving while zeroing (");
+    Serial.print(wobble, 2);
+    Serial.println(" deg/s). Let it settle on the arm and type 'zero'.");
+    return false;
+  }
+  applyZero(a, g, true);
   return true;
+}
+
+// OLD METHOD: hold it exactly UPRIGHT and still. Use it to re-measure
+// REST_ARM_DEG: "zero up" with a level, rest it on the arm, read Tilt.
+bool zeroUpright() {
+  if (!imuReadyToZero()) return false;
+  Serial.println("Zeroing: hold the rocket UPRIGHT and STILL...");
+  float a[3], g[3], wobble;
+  if (!averageIMU(a, g, wobble)) {
+    imuOK = false;
+    Serial.println("ERROR: IMU zeroing failed (check SDA/SCL/3.3V/GND).");
+    return false;
+  }
+  applyZero(a, g, false);
+  return true;
+}
+
+// nullptr if PID / arming is allowed, else the reason it isn't.
+const char *notReadyReason() {
+  if (!imuOK)  return "IMU not working.";
+  if (!zeroed) return "not zeroed yet: rest it on the RIGHT arm and type 'zero'.";
+  return nullptr;
 }
 
 // One filter step. Returns false if the read failed.
@@ -448,9 +583,14 @@ bool updateIMU() {
   rateDps = g[k] - gyroBias[k];
   float accDeg = wrap180(accelAngleDeg(a) - accOffsetDeg);
 
-  // Complementary filter
-  const float blend = COMP_TAU / (COMP_TAU + DT);
-  thetaDeg = blend * (thetaDeg + rateDps * DT) + (1.0f - blend) * accDeg;
+  // Complementary filter (right after a zero, start from the accel angle)
+  if (seedTheta) {
+    thetaDeg = accDeg;
+    seedTheta = false;
+  } else {
+    const float blend = COMP_TAU / (COMP_TAU + DT);
+    thetaDeg = blend * (thetaDeg + rateDps * DT) + (1.0f - blend) * accDeg;
+  }
 
   // Low-pass the rate for the D term
   const float b = DT / (DT + 1.0f / (2.0f * PI * D_LPF_HZ));
@@ -490,6 +630,85 @@ void setPID(bool on) {
 
 
 // ============================================================
+// 10b. JOYSTICK
+// ============================================================
+
+// Measure where the stick rests. DON'T touch the stick during boot.
+void initJoystick() {
+  pinMode(JOY_SW_PIN, INPUT_PULLUP);
+  btnStable = btnLastRead = digitalRead(JOY_SW_PIN);  // held at boot != a press
+  btnChangeMs = millis();
+
+  long sum = 0;
+  for (int i = 0; i < 32; i++) { sum += analogRead(JOY_Y_PIN); delay(2); }
+  joyCenter = sum / 32.0f;
+
+  // A rest reading far from mid-scale means it's unplugged or was held.
+  if (joyCenter < 300.0f || joyCenter > 724.0f) {
+    Serial.print("WARNING: joystick center reads ");
+    Serial.print(joyCenter, 0);
+    Serial.println(" (expected ~512). Check VRY=15, 3.3V, GND. Using 512.");
+    joyCenter = 512.0f;
+  } else {
+    Serial.print("Joystick center: ");
+    Serial.println(joyCenter, 0);
+  }
+  joyRaw = joyCenter;
+}
+
+// Stick position -> fan angle [deg], with deadband, scaled to +/-limit.
+// Each side is scaled separately since the rest point isn't exactly 512.
+float joystickDeg() {
+  float x = (joyRaw >= joyCenter) ? (joyRaw - joyCenter) / (1023.0f - joyCenter)
+                                  : (joyRaw - joyCenter) / joyCenter;
+  if (JOY_INVERT) x = -x;
+  if (fabsf(x) < JOY_DEADBAND) return 0.0f;
+  x = (x - copysignf(JOY_DEADBAND, x)) / (1.0f - JOY_DEADBAND);  // no jump at deadband edge
+  return constrain(x, -1.0f, 1.0f) * tune.limitDeg;
+}
+
+// Called every control step (200 Hz). Stick is ignored while PID is on.
+void updateJoystick() {
+  joyRaw += JOY_ALPHA * (analogRead(JOY_Y_PIN) - joyRaw);
+  if (pidOn) return;
+
+  float deg = joystickDeg();
+  bool moved = fabsf(deg - joyLastDeg) >= JOY_CHANGE_DEG;
+  bool returnedToCenter = (deg == 0.0f && joyLastDeg != 0.0f);
+  if (joyApplyNow || moved || returnedToCenter) {
+    joyApplyNow = false;
+    joyLastDeg = deg;
+    fanCmdDeg = deg;
+    manualCounts = fanDegToCounts(deg);
+  }
+}
+
+void onButtonPress() {
+  if (!pidOn) {
+    const char *why = notReadyReason();
+    if (why) { Serial.print("Button: can't start PID, "); Serial.println(why); return; }
+    setPID(true);
+    Serial.println("Button: PID ON (AUTOMATIC). Joystick ignored.");
+  } else {
+    setPID(false);
+    joyApplyNow = true;
+    Serial.println("Button: PID OFF (MANUAL). Joystick controls the fan.");
+  }
+}
+
+// Debounced; toggles on the press (HIGH -> LOW), not on release.
+void updateButton() {
+  int r = digitalRead(JOY_SW_PIN);
+  unsigned long now = millis();
+  if (r != btnLastRead) { btnLastRead = r; btnChangeMs = now; }
+  if (now - btnChangeMs >= JOY_DEBOUNCE_MS && r != btnStable) {
+    btnStable = r;
+    if (btnStable == LOW) onButtonPress();
+  }
+}
+
+
+// ============================================================
 // 11. SAVE / LOAD (Teensy EEPROM)
 // ============================================================
 
@@ -501,6 +720,7 @@ void saveTune() {
 bool loadTune() {
   Tune t;
   EEPROM.get(0, t);
+  if (t.magic == TUNE_MAGIC_V1 || t.magic == TUNE_MAGIC_V2) t.magic = TUNE_MAGIC;
   bool ok = t.magic == TUNE_MAGIC && t.axis <= 2 && (t.dir == 1 || t.dir == -1) &&
             t.limitDeg > 0 && t.limitDeg <= LIMIT_MAX_DEG && isfinite(t.kp) &&
             isfinite(t.ki) && isfinite(t.kd);
@@ -522,7 +742,8 @@ void printSettings() {
   Serial.print(" trip="); Serial.print(tune.tripDeg, 1);
   Serial.print(" trim="); Serial.print(tune.trim);
   Serial.print(" dir="); Serial.print(tune.dir);
-  Serial.print(" axis="); Serial.println("XYZ"[tune.axis]);
+  Serial.print(" axis="); Serial.print("XYZ"[tune.axis]);
+  Serial.print(" arm="); Serial.println(REST_ARM_DEG, 1);
 }
 
 void printStatus() {
@@ -531,7 +752,9 @@ void printStatus() {
   Serial.print(" | Rate: ");  Serial.print(rateDps, 0);
   Serial.print(" | Fan cmd: "); Serial.print(fanCmdDeg, 1);
   Serial.print(" | Servo: "); Serial.print(servoCounts);
-  Serial.print(" | PID: ");   Serial.print(pidOn ? "ON" : "OFF");
+  Serial.print(" | Mode: ");  Serial.print(pidOn ? "AUTO (PID)" : "MANUAL");
+  Serial.print(" | Joy: ");   Serial.print(joystickDeg(), 1);
+  Serial.print(" | Zeroed: "); Serial.print(!zeroed ? "NO" : zeroWasRest ? "arm" : "upright");
   Serial.print(" | EDF: ");   Serial.print(pct, 1);
   Serial.print("% -> ");      Serial.print(targetThrottle, 1);
   Serial.print("% | Armed: "); Serial.println(armed ? "YES" : "NO");
@@ -549,6 +772,9 @@ void printPlot() {
 void printHelp() {
   Serial.println();
   Serial.println("============ TVC PID COMMANDS ============");
+  Serial.println("JOYSTICK:");
+  Serial.println("  button          toggle PID on (AUTO) / off (MANUAL)");
+  Serial.println("  stick Y         MANUAL only: tilts the fan, +/-limit");
   Serial.println("SERVO (turns PID off):");
   Serial.println("  l / c / r       fan to -limit / center / +limit");
   Serial.println("  servo 5         fan to 5 deg");
@@ -558,17 +784,18 @@ void printHelp() {
   Serial.println("  ki 0.5");
   Serial.println("  kd 0.3");
   Serial.println("  ref 0           setpoint tilt, deg (-10..10)");
-  Serial.print("  limit 24        max fan tilt, deg (1..");
-  Serial.print(LIMIT_MAX_DEG, 0); Serial.println(")");
-  Serial.println("  trip 45         stop EDF past this tilt, deg");
+  Serial.println("  limit 24        max fan tilt, deg (1..90)");
+  Serial.println("  trip 30         stop EDF past this tilt, deg");
   Serial.println("  flip            reverse servo direction");
   Serial.println("  trim 10         shift servo center, counts (-100..100)");
   Serial.println("  axis z          IMU axis it pivots about (x/y/z)");
-  Serial.println("  zero            hold UPRIGHT + still: set 0 deg");
+  Serial.println("ZEROING (rocket on the RIGHT arm = -38.0 deg):");
+  Serial.println("  (at boot)       zeroes itself: power up ON THE ARM, hands off");
+  Serial.println("  zero            re-zero now: resting on the RIGHT arm, still");
+  Serial.println("  zero up         old way: hold UPRIGHT + still (re-measuring)");
   Serial.println("EDF:");
   Serial.println("  arm             unlock throttle");
-  Serial.print("  throttle 15     ramp to 15% (0..");
-  Serial.print(MAX_THROTTLE, 0); Serial.println(")");
+  Serial.println("  throttle 15     ramp to 15% (0..50)");
   Serial.println("  stop            ramp down to 0 (normal stop)");
   Serial.println("  estop / disarm  INSTANT cut (emergency only)");
   Serial.println("SETTINGS:");
@@ -637,7 +864,8 @@ void handleCommand(char *cmd) {
   // ---- control on/off ----
   else if (!strcmp(cmd, "pid")) {
     if (!strcmp(arg, "on")) {
-      if (!imuOK) { Serial.println("ERROR: IMU not working."); return; }
+      const char *why = notReadyReason();
+      if (why) { Serial.print("ERROR: "); Serial.println(why); return; }
       setPID(true);
       Serial.println("PID ON. Tilt it by hand: the fan should push it back upright.");
     } else if (!strcmp(arg, "off")) {
@@ -694,21 +922,24 @@ void handleCommand(char *cmd) {
   }
   else if (!strcmp(cmd, "zero")) {
     if (edfSpinning()) { Serial.println("ERROR: not while the EDF runs."); return; }
-    imuOK = zeroUpright();
-    imuMisses = 0;
+    setPID(false);
+    if (!strcmp(arg, "up")) zeroUpright();
+    else if (*arg == '\0') zeroOnRest();
+    else Serial.println("ERROR: zero / zero up");
   }
 
   // ---- EDF ----
   else if (!strcmp(cmd, "arm")) {
     if (millis() < ESC_ARM_WAIT_MS) { Serial.println("ERROR: ESC still starting, wait."); return; }
     if (edfSpinning()) { Serial.println("ERROR: Throttle must be at zero."); return; }
-    if (!imuOK) { Serial.println("ERROR: IMU not working."); return; }
+    const char *why = notReadyReason();
+    if (why) { Serial.print("ERROR: "); Serial.println(why); return; }
     armed = true;
-    Serial.println("EDF ARMED. 'throttle <percent>' to spin, 'stop' to ramp down.");
+    Serial.println("EDF ARMED. 'throttle <0-50>' to spin, 'stop' to ramp down.");
   }
   else if (!strcmp(cmd, "throttle")) {
-    if (!hasNum || v < 0.0f) { Serial.print("ERROR: throttle 0 through "); Serial.println(MAX_THROTTLE, 0); return; }
-    if (v > MAX_THROTTLE) { Serial.print("ERROR: Maximum throttle is "); Serial.print(MAX_THROTTLE, 0); Serial.println("%."); return; }
+    if (!hasNum || v < 0.0f) { Serial.println("ERROR: throttle 0 through 50"); return; }
+    if (v > MAX_THROTTLE) { Serial.println("ERROR: Maximum throttle is 50%."); return; }
     setThrottleTarget(v);
   }
   else if (!strcmp(cmd, "stop")) {
@@ -792,17 +1023,20 @@ void setup() {
   imuOK = initializeIMU();
   if (imuOK) {
     delay(100);
-    imuOK = zeroUpright();
+    zeroOnRest();   // assumes it's resting on the RIGHT arm at power-up
   } else {
     Serial.println("ERROR: MPU6050 not found. Check SDA=18, SCL=19, 3.3V, GND.");
   }
+
+  initJoystick();
 
   // Center the servo (through trim) and hold there
   manualCounts = fanDegToCounts(0.0f);
   sendServo(manualCounts);
 
   printHelp();
-  Serial.println("Ready. PID is OFF. If you didn't hold it upright, do that and type 'zero'.");
+  Serial.println("Ready. MANUAL mode (PID OFF): joystick moves the fan, button starts PID.");
+  if (!zeroed) Serial.println("NOT ZEROED: rest it on the RIGHT arm, hands off, and type 'zero'.");
 
   lastRampUpdate = millis();
   lastServoSend = millis();
@@ -818,6 +1052,7 @@ void setup() {
 void loop() {
 
   readSerialCommands();
+  updateButton();
   updateThrottleRamp();
 
   // Safety: Serial Monitor closed / USB unplugged while spinning -> ramp down
@@ -836,7 +1071,7 @@ void loop() {
         imuOK = false;
         setPID(false);
         emergencyStopEDF("IMU stopped answering");
-        Serial.println("Fix the IMU wiring, then type 'zero' to restart it.");
+        Serial.println("Fix the IMU wiring, rest it on the arm, then type 'zero'.");
       }
     }
 
@@ -847,6 +1082,8 @@ void loop() {
       stopEDF("tilt past trip angle");
       setPID(false);
     }
+
+    updateJoystick();   // MANUAL mode only; ignored while PID is on
   }
 
   // ---- servo output ----

@@ -14,7 +14,7 @@ This is the single source of truth. `firmware/flight_computer/config.h` must mat
 | GND | — | — | GY-521 GND, ESC signal GND, BusLinker GND | | |
 | USB | `Serial` | bidir | Raspberry Pi 5 | — | [usb_link](icd/usb_link.md) |
 
-**VIN is not connected.** It's joined to USB 5 V on the board. Never connect another 5 V source (such as the ESC's BEC) to VIN while USB is plugged in.
+**VIN is joined to USB 5 V on the board.** It may be used as a 5 V *output* (the exhibit LCD below), but never connect another 5 V *source* (such as the ESC's BEC) to VIN while USB is plugged in.
 
 ## Exhibit interface (joystick + LCD)
 Used by `arduino software/TVCExhibitJoystick` only. `flight_computer` doesn't use these pins yet. Not yet in `tvc_harness.yml`.

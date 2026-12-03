@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1300" height="650" viewBox="0 0 1300 650">
+<rect width="1300" height="650" fill="#ffffff"/>
+<text x="24" y="36" font-family="Helvetica, Arial, sans-serif" font-size="22" font-weight="700" fill="#212529" text-anchor="start">Stage 5 -- Servo bus: Teensy -&gt; BusLinker -&gt; HTD-30H</text>
+<text x="24" y="60" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#495057" text-anchor="start">Stage 3 wiring with the BusLinker in place of the jumper. Wire IDs = docs/icd/servo_bus.md. Flash: firmware/tests/servo_bus_test</text>
+<rect x="300" y="110" width="200" height="134" rx="8" fill="#e6fcf5" stroke="#343a40" stroke-width="1.5"/>
+<text x="400.0" y="130" font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#212529" text-anchor="middle">Teensy 4.1</text>
+<circle cx="300" cy="171.0" r="4" fill="#ffffff" stroke="#343a40" stroke-width="1.5"/>
+<text x="310" y="175.0" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#212529" text-anchor="start">USB (micro)</text>
+<circle cx="500" cy="171.0" r="4" fill="#ffffff" stroke="#343a40" stroke-width="1.5"/>
+<text x="490" y="175.0" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#212529" text-anchor="end">8 (TX2)</text>
+<circle cx="500" cy="197.0" r="4" fill="#ffffff" stroke="#343a40" stroke-width="1.5"/>
+<text x="490" y="201.0" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#212529" text-anchor="end">7 (RX2)</text>
+<circle cx="500" cy="223.0" r="4" fill="#ffffff" stroke="#343a40" stroke-width="1.5"/>
+<text x="490" y="227.0" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#212529" text-anchor="end">GND</text>
+<rect x="700" y="110" width="210" height="212" rx="8" fill="#fff4e6" stroke="#343a40" stroke-width="1.5"/>
+<text x="805.0" y="130" font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#212529" text-anchor="middle">BusLinker V3.0</text>
+<text x="805.0" y="147" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="400" fill="#495057" text-anchor="middle">jumpers: Servo + TTL</text>
+<circle cx="700" cy="171.0" r="4" fill="#ffffff" stroke="#343a40" stroke-width="1.5"/>
+<text x="710" y="175.0" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#212529" text-anchor="start">RX</text>
+<circle cx="700" cy="197.0" r="4" fill="#ffffff" stroke="#343a40" stroke-width="1.5"/>
+<text x="710" y="201.0" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#212529" text-anchor="start">TX</text>
+<circle cx="700" cy="223.0" r="4" fill="#ffffff" stroke="#343a40" stroke-width="1.5"/>
+<text x="710" y="227.0" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#212529" text-anchor="start">GND</text>
+<circle cx="700" cy="249.0" r="4" fill="#ffffff" stroke="#adb5bd" stroke-width="1.5"/>
+<text x="710" y="253.0" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#adb5bd" text-anchor="start"> </text>
+<circle cx="700" cy="275.0" r="4" fill="#ffffff" stroke="#343a40" stroke-width="1.5"/>
+<text x="710" y="279.0" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#212529" text-anchor="start">PWR +</text>
+<circle cx="700" cy="301.0" r="4" fill="#ffffff" stroke="#343a40" stroke-width="1.5"/>
+<text x="710" y="305.0" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#212529" text-anchor="start">PWR -</text>
+<circle cx="910" cy="171.0" r="4" fill="#ffffff" stroke="#343a40" stroke-width="1.5"/>
+<text x="900" y="175.0" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#212529" text-anchor="end">servo port</text>
+<rect x="980" y="400" width="190" height="82" rx="8" fill="#fff9db" stroke="#343a40" stroke-width="1.5"/>
+<text x="1075.0" y="420" font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#212529" text-anchor="middle">HTD-30H servo</text>
+<text x="1075.0" y="437" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="400" fill="#495057" text-anchor="middle">ID 1, horn OFF the gimbal at first</text>
+<circle cx="980" cy="461.0" r="4" fill="#ffffff" stroke="#343a40" stroke-width="1.5"/>
+<text x="990" y="465.0" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#212529" text-anchor="start">supplied PH2.0 cable</text>
+<rect x="380" y="330" width="190" height="108" rx="8" fill="#f8f9fa" stroke="#343a40" stroke-width="1.5"/>
+<text x="475.0" y="350" font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#212529" text-anchor="middle">Servo branch</text>
+<text x="475.0" y="367" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="400" fill="#495057" text-anchor="middle">from Stage 4 (F2 5 A)</text>
+<circle cx="570" cy="391.0" r="4" fill="#ffffff" stroke="#343a40" stroke-width="1.5"/>
+<text x="560" y="395.0" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#212529" text-anchor="end">+12 V</text>
+<circle cx="570" cy="417.0" r="4" fill="#ffffff" stroke="#343a40" stroke-width="1.5"/>
+<text x="560" y="421.0" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#212529" text-anchor="end">GND</text>
+<rect x="40" y="110" width="170" height="82" rx="8" fill="#fff0f6" stroke="#343a40" stroke-width="1.5"/>
+<text x="125.0" y="130" font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#212529" text-anchor="middle">Raspberry Pi 5</text>
+<text x="125.0" y="147" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="400" fill="#495057" text-anchor="middle">own 5 V 5 A USB-C supply</text>
+<circle cx="210" cy="171.0" r="4" fill="#ffffff" stroke="#343a40" stroke-width="1.5"/>
+<text x="200" y="175.0" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#212529" text-anchor="end">USB-A</text>
+<polyline points="210.0,171.0 240.0,171.0 255.0,171.0 255.0,171.0 270.0,171.0 300.0,171.0" fill="none" stroke="#868e96" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="210.4" y="162.0" width="29.2" height="17" rx="4" fill="#ffffff" stroke="#868e96" stroke-width="1"/>
+<text x="225.0" y="175.0" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#212529" text-anchor="middle">USB</text>
+<polyline points="500.0,171.0 524.0,171.0 600.0,171.0 600.0,171.0 676.0,171.0 700.0,171.0" fill="none" stroke="#1c7ed6" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="550.6" y="162.0" width="22.8" height="17" rx="4" fill="#ffffff" stroke="#1c7ed6" stroke-width="1"/>
+<text x="562.0" y="175.0" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#212529" text-anchor="middle">S1</text>
+<polyline points="500.0,197.0 524.0,197.0 600.0,197.0 600.0,197.0 676.0,197.0 700.0,197.0" fill="none" stroke="#7048e8" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="550.6" y="188.0" width="22.8" height="17" rx="4" fill="#ffffff" stroke="#7048e8" stroke-width="1"/>
+<text x="562.0" y="201.0" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#212529" text-anchor="middle">S3</text>
+<polyline points="500.0,223.0 524.0,223.0 600.0,223.0 600.0,223.0 676.0,223.0 700.0,223.0" fill="none" stroke="#222222" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="550.6" y="214.0" width="22.8" height="17" rx="4" fill="#ffffff" stroke="#222222" stroke-width="1"/>
+<text x="562.0" y="227.0" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#212529" text-anchor="middle">S7</text>
+<polyline points="570.0,391.0 594.0,391.0 640.0,391.0 640.0,275.0 676.0,275.0 700.0,275.0" fill="none" stroke="#e03131" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="605.6" y="382.0" width="22.8" height="17" rx="4" fill="#ffffff" stroke="#e03131" stroke-width="1"/>
+<text x="617.0" y="395.0" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#212529" text-anchor="middle">P9</text>
+<polyline points="570.0,417.0 594.0,417.0 660.0,417.0 660.0,301.0 676.0,301.0 700.0,301.0" fill="none" stroke="#222222" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="612.4" y="408.0" width="29.2" height="17" rx="4" fill="#ffffff" stroke="#222222" stroke-width="1"/>
+<text x="627.0" y="421.0" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#212529" text-anchor="middle">P10</text>
+<polyline points="910.0,171.0 934.0,171.0 1000.0,171.0 1000.0,375.0 950.0,375.0 950.0,461.0 950.0,461.0 980.0,461.0" fill="none" stroke="#f59f00" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="955.6" y="162.0" width="22.8" height="17" rx="4" fill="#ffffff" stroke="#f59f00" stroke-width="1"/>
+<text x="967.0" y="175.0" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#212529" text-anchor="middle">S8</text>
+<rect x="40" y="440" width="560" height="130" rx="6" fill="#fff5f5" stroke="#e03131" stroke-width="1.5"/>
+<text x="52" y="459" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#e03131" text-anchor="start">WARNING</text>
+<text x="52" y="477" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#212529" text-anchor="start">BEFORE connecting S3: power the BusLinker alone and</text>
+<text x="52" y="494" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#212529" text-anchor="start">measure its idle TX pin to GND.</text>
+<text x="52" y="511" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#212529" text-anchor="start">  &lt;= 3.3 V: wire S3 straight to pin 7, as drawn.</text>
+<text x="52" y="528" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#212529" text-anchor="start">  ~5 V: add a divider on S3: TX -&gt; 1 k -&gt; pin 7,</text>
+<text x="52" y="545" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#212529" text-anchor="start">  pin 7 -&gt; 2 k -&gt; GND. (The Teensy is NOT 5 V tolerant.)</text>
+<text x="52" y="562" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#212529" text-anchor="start">Record the reading in docs/icd/servo_bus.md.</text>
+<rect x="640" y="510" width="620" height="79" rx="6" fill="#ebfbee" stroke="#2f9e44" stroke-width="1.5"/>
+<text x="652" y="529" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#2f9e44" text-anchor="start">PASS WHEN</text>
+<text x="652" y="547" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#212529" text-anchor="start">'i' reads ID = 1; 'r' reads voltage ~12 V and a position.</text>
+<text x="652" y="564" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#212529" text-anchor="start">'c' centers; '+' / '-' move 10 deg; 'w' sweeps +/-15 deg.</text>
+<text x="652" y="581" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#212529" text-anchor="start">TX goes to RX: pin 8 -&gt; BusLinker RX, BusLinker TX -&gt; pin 7.</text>
+<text x="1100" y="110" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#495057" text-anchor="start">WIRE COLORS</text>
+<line x1="1100" y1="126" x2="1128" y2="126" stroke="#868e96" stroke-width="4"/>
+<text x="1136" y="130" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="400" fill="#212529" text-anchor="start">USB</text>
+<line x1="1100" y1="144" x2="1128" y2="144" stroke="#1c7ed6" stroke-width="4"/>
+<text x="1136" y="148" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="400" fill="#212529" text-anchor="start">UART (Teensy TX)</text>
+<line x1="1100" y1="162" x2="1128" y2="162" stroke="#7048e8" stroke-width="4"/>
+<text x="1136" y="166" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="400" fill="#212529" text-anchor="start">UART (Teensy RX)</text>
+<line x1="1100" y1="180" x2="1128" y2="180" stroke="#222222" stroke-width="4"/>
+<text x="1136" y="184" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="400" fill="#212529" text-anchor="start">GND</text>
+<line x1="1100" y1="198" x2="1128" y2="198" stroke="#e03131" stroke-width="4"/>
+<text x="1136" y="202" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="400" fill="#212529" text-anchor="start">+12 V</text>
+<line x1="1100" y1="216" x2="1128" y2="216" stroke="#f59f00" stroke-width="4"/>
+<text x="1136" y="220" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="400" fill="#212529" text-anchor="start">servo bus cable</text>
+</svg>

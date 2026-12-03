@@ -91,8 +91,8 @@ Servo esc;
 
 // HiWonder servo position units
 const int SERVO_CENTER = 500;
-const int SERVO_MIN = 400;
-const int SERVO_MAX = 600;
+const int SERVO_MIN = 300;
+const int SERVO_MAX = 700;
 
 // Requested movement duration
 const uint16_t SERVO_MOVE_MS = 200;
@@ -100,7 +100,7 @@ const uint16_t SERVO_MOVE_MS = 200;
 // Last commanded servo position
 int servoPosition = SERVO_CENTER;
 
-// Whether gyro controls the servo
+// Whether gyro controls the wire
 bool gyroControlEnabled = false;
 
 // Servo response gain
@@ -949,7 +949,7 @@ void setup() {
   Wire.begin();
 
   // Limit time spent waiting for an I2C response
-  Wire.setWireTimeout(3000, true);
+  //Wire.setTimeout(3000, true);
 
   // ----------------------------------------------------------
   // Initialize ESC

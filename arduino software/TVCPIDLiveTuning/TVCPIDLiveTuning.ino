@@ -35,8 +35,9 @@
  *     POWER IT UP WITH THE ROCKET ON THE RIGHT ARM AND NOBODY TOUCHING IT.
  *   - HALL SENSOR CHECK (TLE4961-3L latch on pin 3, magnet's SOUTH face at
  *     the sensor when the rocket rests on the RIGHT arm): zeroing on the
- *     arm only happens when the sensor says it's there. Also zeroes itself
- *     automatically when it lands on the arm (fan off, PID off, still).
+ *     arm only happens when the sensor says it's there. It zeroes ONCE, at
+ *     power-up (and when you type "zero"); landing on the arm later does
+ *     NOT re-zero.
  *     The sensor is a LATCH: after the south pole it stays LOW even once
  *     the rocket leaves the arm, until a NORTH pole passes it. So manual
  *     "zero" also checks the IMU agrees it's near -38. "zero force" skips
@@ -185,10 +186,8 @@ const float ZERO_MAX_STD_DPS = 1.5f;
 // Hall latch: LOW when the magnet's south pole is at the sensor (on the arm).
 const int HALL_PIN = 3;
 
-// Auto-zero when the rocket lands on the arm: wait this long after the
-// sensor goes LOW (let it stop bouncing), then try once a second until it
-// succeeds or this window runs out.
-const unsigned long AUTO_ZERO_SETTLE_MS = 1500;
+// Power-up zero: if it fails (someone touching it / still rocking), try
+// again once a second for this long, while the sensor still says "on arm".
 const unsigned long AUTO_ZERO_WINDOW_MS = 10000;
 
 // Manual "zero" after an earlier zero: Tilt must already read within this
@@ -305,8 +304,8 @@ float rateFilt = 0.0f;            // low-passed rate for the D term
 
 // Hall latch
 int   hallLast = HIGH;                // last reading
-bool  autoZeroPending = false;        // just landed on the arm: zero when settled
-unsigned long hallEdgeMs = 0;         // when it went LOW
+bool  autoZeroPending = false;        // power-up zero still being retried
+unsigned long hallEdgeMs = 0;         // when the power-up retries started
 unsigned long autoZeroNextMs = 0;     // next auto-zero attempt
 
 // ESC
@@ -605,34 +604,28 @@ bool zeroOnRest(bool force) {
   return true;
 }
 
-// Watch the Hall latch. When it goes LOW (just landed on the arm), zero
-// automatically once it's settled, if the fan is off and PID is off.
+// Watch the Hall latch (prints changes), and finish the power-up zero if
+// it failed the first time. Landing on the arm later does NOT re-zero.
 void updateHall() {
   int h = digitalRead(HALL_PIN);
   unsigned long now = millis();
   if (h != hallLast) {
     hallLast = h;
-    if (h == LOW) {
-      Serial.println("Hall: on the RIGHT ARM (south pole seen).");
-      autoZeroPending = true;
-      hallEdgeMs = now;
-      autoZeroNextMs = now + AUTO_ZERO_SETTLE_MS;
-    } else {
-      Serial.println("Hall: north pole seen (off the right arm).");
-      autoZeroPending = false;
-    }
+    Serial.println(h == LOW ? "Hall: on the RIGHT ARM (south pole seen)."
+                            : "Hall: north pole seen (off the right arm).");
+    if (h == HIGH) autoZeroPending = false;   // it left the arm: stop retrying
   }
 
   if (!autoZeroPending) return;
   if (now - hallEdgeMs > AUTO_ZERO_WINDOW_MS) {
     autoZeroPending = false;
-    Serial.println("Auto-zero gave up (fan on, PID on, or never still). Type 'zero' when it's resting.");
+    Serial.println("Power-up zero gave up (never still). Rest it on the arm, hands off, type 'zero'.");
     return;
   }
   if (h == LOW && !edfSpinning() && !pidOn && (long)(now - autoZeroNextMs) >= 0) {
     autoZeroNextMs = now + 1000;
-    Serial.println("Auto-zero (landed on the right arm)...");
-    zeroOnRest(true);   // fresh LOW edge = really on the arm; stillness still checked
+    Serial.println("Retrying power-up zero...");
+    zeroOnRest(true);   // still fresh from power-up; stillness is still checked
   }
 }
 
@@ -877,7 +870,7 @@ void printHelp() {
   Serial.println("ZEROING (rocket on the RIGHT arm = -38.0 deg):");
   Serial.println("  (at boot)       zeroes itself: power up ON THE ARM, hands off");
   Serial.println("  zero            re-zero now: resting on the RIGHT arm, still");
-  Serial.println("                  (needs Hall = on arm; also auto when it lands there)");
+  Serial.println("                  (needs Hall = on arm; auto only at power-up)");
   Serial.println("  zero force      same, but skip the Hall / angle checks");
   Serial.println("  zero up         old way: hold UPRIGHT + still (re-measuring)");
   Serial.println("EDF:");
@@ -1123,7 +1116,7 @@ void setup() {
         autoZeroNextMs = millis() + 1000;
       }
     } else {
-      Serial.println("Hall sensor: NOT on the right arm. Rest it there: it zeroes itself.");
+      Serial.println("Hall sensor: NOT on the right arm. Rest it there and type 'zero'.");
     }
   } else {
     Serial.println("ERROR: MPU6050 not found. Check SDA=18, SCL=19, 3.3V, GND.");
@@ -1137,7 +1130,7 @@ void setup() {
 
   printHelp();
   Serial.println("Ready. MANUAL mode (PID OFF): joystick moves the fan, button starts PID.");
-  if (!zeroed) Serial.println("NOT ZEROED: rest it on the RIGHT arm, hands off (auto), or type 'zero'.");
+  if (!zeroed) Serial.println("NOT ZEROED: rest it on the RIGHT arm, hands off, and type 'zero'.");
 
   lastRampUpdate = millis();
   lastServoSend = millis();

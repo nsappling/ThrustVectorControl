@@ -27,10 +27,10 @@
  *     Boots in MANUAL (PID off). In MANUAL the stick's Y axis tilts the
  *     fan (stick released = fan centered). In AUTOMATIC the stick is ignored.
  *   - RIGHT-ARM ZEROING: no holding it upright. Resting on the RIGHT ARM,
- *     the rocket is a fixed REST_ARM_DEG (-38.0, measured with a level)
+ *     the rocket is a fixed REST_ARM_DEG (-30.0 since the Dec 4 guard move)
  *     from upright. At boot it zeroes itself there: gyro bias from the
- *     stillness, and "upright" = arm position + 38 deg. So after zeroing,
- *     Tilt reads -38.0 on the arm and 0.0 upright. "zero" redoes it (on the
+ *     stillness, and "upright" = arm position + 30 deg. So after zeroing,
+ *     Tilt reads -30.0 on the arm and 0.0 upright. "zero" redoes it (on the
  *     arm); "zero up" is the old hold-it-upright method, for re-measuring.
  *     POWER IT UP WITH THE ROCKET ON THE RIGHT ARM AND NOBODY TOUCHING IT.
  *   - HALL SENSOR CHECK (TLE4961-3L latch on pin 3, magnet's SOUTH face at
@@ -40,7 +40,7 @@
  *     NOT re-zero.
  *     The sensor is a LATCH: after the south pole it stays LOW even once
  *     the rocket leaves the arm, until a NORTH pole passes it. So manual
- *     "zero" also checks the IMU agrees it's near -38. "zero force" skips
+ *     "zero" also checks the IMU agrees it's near -30. "zero force" skips
  *     both checks (sensor unplugged / broken).
  *   - EXHIBIT MODE ("exhibit on"): the joystick button starts a timed
  *     visitor session: spin up -> 3 s countdown -> 20 s the VISITOR flies
@@ -180,10 +180,12 @@ const unsigned long JOY_DEBOUNCE_MS = 30;
 // 2c. RIGHT-ARM ZEROING
 // ============================================================
 
-// Tilt when resting on the RIGHT arm [deg], measured: "zero up" held
-// upright with a level, then rested on the arm -> -38.0. Re-measure the
-// same way if the arm / stand ever changes.
-const float REST_ARM_DEG = -38.0f;
+// Tilt when resting on the RIGHT arm [deg]. Was -38.0 (measured with a
+// level); the guards were moved on Dec 4 and the team gives -30.0 for the
+// right guard (+30.0 for the left one, which zeroing doesn't use: the Hall
+// sensor is on the right arm). Re-measure if the arm / stand ever changes:
+// "zero up" held upright with a level, then rest it on the arm, read Tilt.
+const float REST_ARM_DEG = -30.0f;
 
 // Gyro wobble allowed while zeroing on the arm [deg/s, std dev]. More than
 // this = someone's touching it / it's still rocking: zero is rejected.
@@ -518,8 +520,8 @@ float wrap180(float d) {
 
 // Accel angle that means "upright". The zero was taken either upright
 // (angle there = 0) or on the right arm (angle there = REST_ARM_DEG).
-// Example: arm zero, accel reads A on the arm -> upright is A - (-38) =
-// A + 38, so Tilt = -38 on the arm and 0 upright.
+// Example: arm zero, accel reads A on the arm -> upright is A - (-30) =
+// A + 30, so Tilt = -30 on the arm and 0 upright.
 // Recomputed when the axis changes: no re-zero needed.
 void updateAccOffset() {
   float angleAtZero = zeroWasRest ? REST_ARM_DEG : 0.0f;
@@ -1124,7 +1126,7 @@ void printHelp() {
   Serial.println("  flip            reverse servo direction");
   Serial.println("  trim 10         shift servo center, counts (-100..100)");
   Serial.println("  axis z          IMU axis it pivots about (x/y/z)");
-  Serial.println("ZEROING (rocket on the RIGHT arm = -38.0 deg):");
+  Serial.print  ("ZEROING (rocket on the RIGHT arm = "); Serial.print(REST_ARM_DEG, 1); Serial.println(" deg):");
   Serial.println("  (at boot)       zeroes itself: power up ON THE ARM, hands off");
   Serial.println("  zero            re-zero now: resting on the RIGHT arm, still");
   Serial.println("                  (needs Hall = on arm; auto only at power-up)");

@@ -114,6 +114,16 @@
 
   /* attention pulse on "press the button" */
   .pulse { animation: pulse 1.6s ease-in-out infinite; }
+
+  /* flame flicker: each layer at its own rate so it never looks looped */
+  .flicker-a, .flicker-b, .flicker-c { transform-box: fill-box; transform-origin: 50% 0%; }
+  .flicker-a { animation: flickA 0.23s ease-in-out infinite alternate; }
+  .flicker-b { animation: flickB 0.17s ease-in-out infinite alternate; }
+  .flicker-c { animation: flickC 0.11s ease-in-out infinite alternate; }
+  @keyframes flickA { from { transform: scale(0.94, 0.9); } to { transform: scale(1.06, 1.08); } }
+  @keyframes flickB { from { transform: scale(1.05, 0.88); } to { transform: scale(0.95, 1.1); } }
+  @keyframes flickC { from { transform: scale(0.9, 0.92); opacity: 0.85; } to { transform: scale(1.1, 1.06); opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .flicker-a, .flicker-b, .flicker-c { animation: none; } }
   @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
 
   #gear {
@@ -189,37 +199,65 @@
     </section>
 
     <section class="right">
-      <!-- Pivot at (0,0). Angles: SVG rotate() is clockwise-positive. -->
-      <svg id="rocketSvg" viewBox="-260 -345 520 400" aria-label="Rocket tilt">
+      <!-- Side view. The pivot pin is at (0,0), a third of the way up the body
+           (CAD: 12 in tall body, pivot 4 in from the bottom; 1 in = 30 units).
+           The rocket rotates about the pin. The EDF sits in the lower chassis,
+           BELOW the pivot, on its own gimbal. SVG rotate() is clockwise-positive. -->
+      <svg id="rocketSvg" viewBox="-260 -340 520 540" aria-label="Rocket tilt">
         <defs>
-          <linearGradient id="jet" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="#bfe8ff" stop-opacity="0.95"/>
-            <stop offset="1" stop-color="#5ab0ff" stop-opacity="0"/>
+          <!-- flame colours: hot near the duct, fading out at the tip -->
+          <linearGradient id="flameOuter" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ff7a1a" stop-opacity="0.95"/>
+            <stop offset="0.6" stop-color="#ff3d00" stop-opacity="0.6"/>
+            <stop offset="1" stop-color="#ff3d00" stop-opacity="0"/>
           </linearGradient>
+          <linearGradient id="flameMid" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ffd23f"/>
+            <stop offset="1" stop-color="#ff9f1a" stop-opacity="0"/>
+          </linearGradient>
+          <linearGradient id="flameCore" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ffffff"/>
+            <stop offset="1" stop-color="#fff3b0" stop-opacity="0"/>
+          </linearGradient>
+          <filter id="glow" x="-100%" y="-50%" width="300%" height="200%">
+            <feGaussianBlur stdDeviation="6"/>
+          </filter>
         </defs>
-        <!-- upright zone (+/- UPRIGHT_DEG) -->
+        <!-- upright zone (+/- UPRIGHT_DEG), centred on the pivot -->
         <path id="zone" fill="#2ecc71" fill-opacity="0.13" stroke="#2ecc71" stroke-opacity="0.5" stroke-dasharray="6 6"/>
         <text id="zoneLabel" x="0" y="-322" text-anchor="middle" fill="#2ecc71" fill-opacity="0.8" font-size="16" font-weight="700" letter-spacing="2">UPRIGHT ZONE</text>
-        <!-- stand and the two guard arms -->
-        <line id="armL" stroke="#56607a" stroke-width="8" stroke-linecap="round"/>
-        <line id="armR" stroke="#56607a" stroke-width="8" stroke-linecap="round"/>
-        <path d="M -60 48 L 0 6 L 60 48 Z" fill="#2a3557"/>
-        <line x1="-140" y1="50" x2="140" y2="50" stroke="#2a3557" stroke-width="4"/>
-        <!-- rocket (rotated by the tilt) -->
+        <!-- ground, the A-frame holding the pivot pin (behind the rocket), guard arms -->
+        <line x1="-230" y1="172" x2="230" y2="172" stroke="#2a3557" stroke-width="4"/>
+        <path d="M -78 172 L -12 -6 L 12 -6 L 78 172 Z" fill="#232d4d"/>
+        <line id="armL" stroke="#56607a" stroke-width="10" stroke-linecap="round"/>
+        <line id="armR" stroke="#56607a" stroke-width="10" stroke-linecap="round"/>
+        <!-- rocket (rotated about the pivot by the tilt) -->
         <g id="rocket">
-          <line x1="0" y1="0" x2="0" y2="-40" stroke="#8b95ad" stroke-width="6"/>
+          <path d="M -48 66 L -74 120 L -48 120 Z M 48 66 L 74 120 L 48 120 Z" fill="#c0392b"/>
+          <path id="body" d="M -48 120 L -48 -240 Q 0 -330 48 -240 L 48 120 Z" fill="#e8ecf5" stroke="#2ecc71" stroke-width="5"/>
+          <circle cx="0" cy="-190" r="13" fill="#5ab0ff" stroke="#39456b" stroke-width="3"/>
+          <rect x="-48" y="-120" width="96" height="10" fill="#c0392b"/>
+          <!-- lower chassis, cut away to show the EDF -->
+          <rect x="-38" y="16" width="76" height="98" rx="6" fill="#1b2442" stroke="#39456b" stroke-width="2"/>
           <!-- EDF on its gimbal (rotated by the fan command, relative to the body) -->
-          <g id="edf" transform="translate(0,-58)">
-            <polygon id="jetShape" points="-20,16 20,16 26,110 -26,110" fill="url(#jet)"/>
-            <rect x="-28" y="-16" width="56" height="32" rx="8" fill="#39456b" stroke="#8b95ad" stroke-width="2"/>
-            <line x1="-18" y1="0" x2="18" y2="0" stroke="#8b95ad" stroke-width="2"/>
+          <g id="edf" transform="translate(0,62)">
+            <!-- flame out of the bottom of the duct; JS scales it with throttle -->
+            <g id="flame" transform="translate(0,30) scale(1,0)">
+              <g class="flicker-a">
+                <path d="M -24 0 Q -30 45 0 100 Q 30 45 24 0 Z" fill="#ff5a1f" opacity="0.55" filter="url(#glow)"/>
+                <path d="M -19 0 Q -24 42 0 100 Q 24 42 19 0 Z" fill="url(#flameOuter)"/>
+              </g>
+              <path class="flicker-b" d="M -13 0 Q -16 30 0 70 Q 16 30 13 0 Z" fill="url(#flameMid)"/>
+              <path class="flicker-c" d="M -7 0 Q -8 16 0 38 Q 8 16 7 0 Z" fill="url(#flameCore)"/>
+            </g>
+            <rect x="-24" y="-30" width="48" height="60" rx="8" fill="#39456b" stroke="#8b95ad" stroke-width="2"/>
+            <line x1="-16" y1="-8" x2="16" y2="-8" stroke="#8b95ad" stroke-width="2"/>
+            <line x1="-16" y1="2" x2="16" y2="2" stroke="#8b95ad" stroke-width="2"/>
+            <circle cx="0" cy="0" r="4" fill="#8b95ad"/>
           </g>
-          <path id="body" d="M -24 -78 L -24 -262 Q 0 -340 24 -262 L 24 -78 Z" fill="#e8ecf5" stroke="#2ecc71" stroke-width="5"/>
-          <path d="M -24 -78 L -46 -60 L -46 -96 L -24 -120 Z M 24 -78 L 46 -60 L 46 -96 L 24 -120 Z" fill="#c0392b"/>
-          <circle cx="0" cy="-222" r="11" fill="#5ab0ff" stroke="#39456b" stroke-width="3"/>
-          <rect x="-24" y="-160" width="48" height="10" fill="#c0392b"/>
         </g>
-        <circle cx="0" cy="0" r="9" fill="#f4f6fb" stroke="#39456b" stroke-width="3"/>
+        <!-- pivot pin, on top -->
+        <circle cx="0" cy="0" r="10" fill="#f4f6fb" stroke="#39456b" stroke-width="3"/>
       </svg>
       <div id="readout">
         <span>Tilt <b id="rTilt">--</b></span>
@@ -318,7 +356,7 @@
 // ============================================================
 
 const UPRIGHT_DEG = 10;      // must match EX_UPRIGHT_DEG in the sketch (score zone)
-const ARM_DEG = 38;          // guard arms, |REST_ARM_DEG|
+const ARM_DEG = 30;          // guard arms at +/-30 deg, = |REST_ARM_DEG| in the sketch
 const FAN_DRAW_SIGN = 1;     // flip if the drawn fan tilts the wrong way vs the real one
 const STALE_MS = 1500;       // no @S line for this long = "no signal"
 const TEENSY_VID = 0x16C0;   // PJRC USB vendor ID (port picker filter)
@@ -451,11 +489,14 @@ function polar(r, deg) { const a = deg * Math.PI / 180; return [r * Math.sin(a),
 (function drawStatic() {
   const R = 300, [x1, y1] = polar(R, -UPRIGHT_DEG), [x2, y2] = polar(R, UPRIGHT_DEG);
   $("zone").setAttribute("d", `M 0 0 L ${x1} ${y1} A ${R} ${R} 0 0 1 ${x2} ${y2} Z`);
-  // Guard arms at the rest angle on each side (tilt -38 = leaning RIGHT on screen)
-  for (const [id, deg] of [["armR", ARM_DEG + 6], ["armL", -ARM_DEG - 6]]) {
-    const [ax, ay] = polar(70, deg), [bx, by] = polar(140, deg);
+  // Guard arms: posts from the ground that the body's side rests against at
+  // +/- ARM_DEG (tilt -30 = leaning RIGHT on screen). Contact point = body
+  // edge (x = 48) at 150 units (5 in) above the pivot, rotated by the rest angle.
+  for (const [id, side] of [["armR", 1], ["armL", -1]]) {
+    const a = side * ARM_DEG * Math.PI / 180, x = side * (48 + 6), y = -150;
+    const cx = x * Math.cos(a) - y * Math.sin(a), cy = x * Math.sin(a) + y * Math.cos(a);
     const el = $(id);
-    el.setAttribute("x1", ax); el.setAttribute("y1", ay); el.setAttribute("x2", bx); el.setAttribute("y2", by);
+    el.setAttribute("x1", cx + side * 30); el.setAttribute("y1", 172); el.setAttribute("x2", cx); el.setAttribute("y2", cy);
   }
 })();
 
@@ -533,11 +574,12 @@ function render() {
   const tilt = fresh ? T.tilt : -ARM_DEG;
   const fan = fresh ? T.fan : 0;
   const edf = fresh ? T.edf : 0;
-  $("rocket").setAttribute("transform", `rotate(${(-tilt).toFixed(2)})`);   // tilt -38 = leaning right
-  $("edf").setAttribute("transform", `translate(0,-58) rotate(${(FAN_DRAW_SIGN * fan).toFixed(1)})`);
-  const L = 16 + edf * 2.2;       // jet length grows with throttle
-  $("jetShape").setAttribute("points", `-20,16 20,16 ${26 + edf * 0.2},${L} ${-26 - edf * 0.2},${L}`);
-  $("jetShape").style.opacity = edf > 0.5 ? 1 : 0;
+  $("rocket").setAttribute("transform", `rotate(${(-tilt).toFixed(2)})`);   // tilt -30 = leaning right
+  $("edf").setAttribute("transform", `translate(0,62) rotate(${(FAN_DRAW_SIGN * fan).toFixed(1)})`);
+  // Flame: grows with throttle (full size from 40 %), gone when the EDF is off.
+  // Full length 80 units ends about at the ground line when upright.
+  const k = Math.min(1, edf / 40);
+  $("flame").setAttribute("transform", `translate(0,30) scale(${(0.7 + 0.3 * k).toFixed(3)},${(edf > 0.5 ? 0.15 + 0.65 * k : 0).toFixed(3)})`);
   $("body").setAttribute("stroke", Math.abs(tilt) < UPRIGHT_DEG ? "#2ecc71" : "#f5a623");
   setText("rTilt", fresh ? `${fmt(T.tilt, 1)}°` : "--");
   setText("rFan", fresh ? `${fmt(T.fan, 0)}°` : "--");

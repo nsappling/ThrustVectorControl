@@ -38,6 +38,8 @@ If the page crashes or the laptop is closed, the Teensy ends the session itself.
 5. Type the exhibit throttle into **exthr** (the % that actually holds the rocket up, found by testing) and press **Send settings**. The page remembers the settings and re-sends them every time it connects.
 6. Press **Exhibit ON** (this also arms the EDF), then **o** to close the panel and **f** for fullscreen.
 
+**Uploading a sketch while the page is open fails** ("Teensy did not respond to a USB-based request to enter program mode") because the page holds the port. Press **o** → **Disconnect** (it then stays disconnected until you press Connect Teensy) or close the tab, upload, then reconnect.
+
 The page reconnects by itself after a reload, or after the Teensy resets, as long as it was allowed once. If the Teensy was reset, press **Exhibit ON** again: a reset turns the exhibit off.
 
 Keep the laptop from sleeping (set the power settings to never sleep while plugged in). What a sleeping laptop does to the USB link hasn't been checked on hardware.

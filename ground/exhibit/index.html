@@ -18,8 +18,10 @@
   Demo mode (no hardware): operator panel -> "Demo mode". Space = button,
   left/right arrows = joystick.
 
-  IMPORTANT: this page and the Arduino Serial Monitor can't both have the
-  port open. Close the Serial Monitor first.
+  IMPORTANT: only one program can have the Teensy's port open. Close the
+  Arduino Serial Monitor before connecting, and press Disconnect (or close
+  this tab) before UPLOADING a sketch, or the upload fails with "Teensy did
+  not respond to a USB-based request to enter program mode".
 
   Full notes: ground/exhibit/README.md. NOT TESTED ON HARDWARE YET.
 -->
@@ -788,13 +790,22 @@ $("gear").onclick = () => toggleOp();
 $("opClose").onclick = () => toggleOp(false);
 
 $("bConnect").onclick = async () => {
+  manualDisconnect = false;
   if (!("serial" in navigator)) { log("This browser has no Web Serial. Use Chrome or Edge.", "err"); return; }
   try {
     const port = await navigator.serial.requestPort({ filters: [{ usbVendorId: TEENSY_VID }] });
     await openPort(port);
   } catch (e) { log("No port chosen (" + e.message + ")", "err"); }
 };
-$("bDisconnect").onclick = async () => { if (link.kind === "demo") stopDemo(); else { await closePort(); log("Disconnected."); } };
+// A manual Disconnect stays disconnected (no auto-reconnect) until Connect
+// is pressed again, so the Arduino IDE can upload while this page is open.
+let manualDisconnect = false;
+$("bDisconnect").onclick = async () => {
+  if (link.kind === "demo") { stopDemo(); return; }
+  manualDisconnect = true;
+  await closePort();
+  log("Disconnected. The port is free for the Arduino IDE now; press Connect Teensy when done.", "ex");
+};
 $("bDemo").onclick = () => (link.kind === "demo" ? stopDemo() : startDemo());
 $("bFull").onclick = () => toggleFullscreen();
 $("bSound").onclick = () => { soundOn = !soundOn; store("sound", soundOn); $("bSound").textContent = "Sound: " + (soundOn ? "on" : "off"); if (soundOn) beep(880, 0.1); };
@@ -827,7 +838,7 @@ document.addEventListener("keyup", (e) => { demo.keys[e.key] = false; });
 // Reconnect by itself: a port this page was allowed before (page reload, or
 // the Teensy re-appearing after a reset / re-flash) opens with no click.
 if ("serial" in navigator) {
-  navigator.serial.addEventListener("connect", (e) => { if (link.kind === "none") openPort(e.target); });
+  navigator.serial.addEventListener("connect", (e) => { if (link.kind === "none" && !manualDisconnect) openPort(e.target); });
   navigator.serial.addEventListener("disconnect", (e) => { if (link.port === e.target) markDisconnected("Teensy unplugged"); });
   navigator.serial.getPorts().then((ports) => {
     const p = ports.find((q) => (q.getInfo().usbVendorId || 0) === TEENSY_VID) || ports[0];

@@ -42,6 +42,12 @@
  *     the rocket leaves the arm, until a NORTH pole passes it. So manual
  *     "zero" also checks the IMU agrees it's near -38. "zero force" skips
  *     both checks (sensor unplugged / broken).
+ *   - EXHIBIT MODE ("exhibit on"): the joystick button starts a timed
+ *     visitor session: spin up -> 3 s countdown -> 20 s the VISITOR flies
+ *     it with the joystick -> 10 s the COMPUTER (PID) takes over -> score
+ *     -> waits for the next visitor. The Teensy runs the session; the
+ *     laptop page ground/exhibit/index.html only SHOWS it (from "@S"
+ *     telemetry lines, "tele on") and sends operator commands. Section 10c.
  *
  * NOT TESTED ON HARDWARE YET. Compiled for Teensy 4.1 only.
  *
@@ -331,6 +337,11 @@ unsigned long lastPrint = 0;
 
 // Timing
 unsigned long nextLoopUs = 0;
+
+// Exhibit mode state (the rest of it is in section 10c)
+enum ExState { EX_OFF, EX_SLEEP, EX_SPINUP, EX_COUNTDOWN, EX_MANUAL, EX_AUTO, EX_RESULT, EX_ATTRACT };
+const char *const EX_NAMES[] = { "OFF", "SLEEP", "SPINUP", "COUNTDOWN", "MANUAL", "AUTO", "RESULT", "ATTRACT" };
+ExState exState = EX_OFF;
 
 // Serial input
 char commandBuffer[64];
@@ -760,7 +771,251 @@ void updateJoystick() {
   }
 }
 
+
+// ============================================================
+// 10c. EXHIBIT MODE (science-center visitor sessions)
+// ============================================================
+//
+// "exhibit on" turns the joystick button into a START button for a timed
+// visitor session. The Teensy runs the whole session (timing, fan, safety);
+// the laptop page (ground/exhibit/index.html) only SHOWS it, from the "@S"
+// telemetry lines, and sends operator commands. If the laptop dies, the
+// session still ends safely here.
+//
+//   SLEEP      fan off, rocket on the arm. Visitor presses the button ->
+//   SPINUP     EDF ramps to 'exthr' with the PID on, so it lifts off the
+//              arm and holds upright. Once at full throttle AND within
+//              EX_READY_DEG of upright ->
+//   COUNTDOWN  3 s, PID still holding it ->
+//   MANUAL     'exman' s (20): PID OFF, the visitor's joystick tilts the fan.
+//              Time within EX_UPRIGHT_DEG of upright = the visitor's score.
+//   AUTO       'exauto' s (10): PID back ON, the computer catches it.
+//              (Its upright time is scored too, for the comparison.)
+//   RESULT     6 s: the page shows the score. PID keeps holding it ->
+//   ATTRACT    fan still running, PID balancing it, "press to fly".
+//              Button -> next visitor (straight to COUNTDOWN if upright).
+//              Nobody for 'exidle' s (60) -> ramp down to SLEEP.
+//
+// What ends a session:
+//   - anything that zeroes the EDF target (stop, trip angle, USB lost,
+//     IMU fault)                        -> SLEEP (exhibit stays on)
+//   - estop / disarm, USB serial lost   -> OFF
+//   - an operator manual command (pid, servo, l / c / r, throttle)
+//                                       -> OFF (the operator took over)
+//   - never got upright within EX_LIFT_TIMEOUT_MS at full throttle
+//                                       -> SLEEP ('exthr' too low?)
+//
+// The throttle has NO default: 'exthr' must be set (the % that actually
+// holds the rocket up, found by testing), and is capped at MAX_THROTTLE.
+// Exhibit settings are NOT saved in EEPROM; the page re-sends them on connect.
+
+// (ExState / EX_NAMES / exState are up in section 6: the Arduino IDE puts
+// its auto-generated function prototypes above the first function, so a
+// type used in a function's arguments has to be declared before that.)
+
+const unsigned long EX_COUNTDOWN_MS    = 3000;
+const unsigned long EX_RESULT_MS       = 6000;
+const unsigned long EX_LIFT_TIMEOUT_MS = 10000;  // at full throttle, still not upright
+const float EX_READY_DEG   = 15.0f;   // "upright enough" to start the countdown
+const float EX_UPRIGHT_DEG = 10.0f;   // counts as upright for the score
+
+unsigned long exStateMs = 0;     // millis() when the current state started
+unsigned long exUpMs = 0;        // visitor's upright time this session [ms]
+unsigned long exAutoUpMs = 0;    // computer's upright time this session [ms]
+float exThrottle = 0.0f;         // 0 = not set yet ('exthr')
+float exManualS = 20.0f;         // 'exman'
+float exAutoS = 10.0f;           // 'exauto'
+float exIdleS = 60.0f;           // 'exidle' (0 = straight to SLEEP after the score)
+
+// Telemetry for the exhibit page ('tele on')
+bool teleOn = false;
+unsigned long lastTele = 0;
+
+// States where the EDF is supposed to be running.
+bool exRunning() { return exState >= EX_SPINUP; }
+
+// How long a timed state lasts [ms] (0 = not timed).
+unsigned long exDurationMs(ExState s) {
+  switch (s) {
+    case EX_COUNTDOWN: return EX_COUNTDOWN_MS;
+    case EX_MANUAL:    return (unsigned long)(exManualS * 1000.0f);
+    case EX_AUTO:      return (unsigned long)(exAutoS * 1000.0f);
+    case EX_RESULT:    return EX_RESULT_MS;
+    case EX_ATTRACT:   return (unsigned long)(exIdleS * 1000.0f);
+    default:           return 0;
+  }
+}
+
+// Switch state and do the one-time action for the new state.
+// Prints "EXHIBIT: <STATE>" (and why) so the Serial Monitor shows it too.
+void exEnter(ExState s, const char *why) {
+  exState = s;
+  exStateMs = millis();
+  Serial.print("EXHIBIT: ");
+  Serial.print(EX_NAMES[s]);
+  if (why) { Serial.print(" ("); Serial.print(why); Serial.print(")"); }
+  Serial.println();
+
+  switch (s) {
+    case EX_OFF:
+    case EX_SLEEP:
+      // Ramped stop. The PID keeps holding it while the fan spins down;
+      // in SLEEP it's switched off once the fan has stopped.
+      if (targetPulse > ESC_MIN_US) stopEDF("exhibit");
+      break;
+    case EX_SPINUP:
+      setPID(true);
+      setThrottleTarget(exThrottle);
+      break;
+    case EX_COUNTDOWN:
+      exUpMs = 0;
+      exAutoUpMs = 0;
+      if (!pidOn) setPID(true);
+      break;
+    case EX_MANUAL:
+      setPID(false);
+      joyApplyNow = true;   // the stick takes the fan right away
+      break;
+    case EX_AUTO:
+      setPID(true);
+      break;
+    default:
+      break;
+  }
+}
+
+// Joystick button (or the 'go' command) while the exhibit is on.
+void exStartPressed(const char *source) {
+  if (exState != EX_SLEEP && exState != EX_ATTRACT) return;   // session already going
+  const char *why = notReadyReason();
+  if (why) { Serial.print("EXHIBIT: can't start, "); Serial.println(why); return; }
+  exEnter(EX_SPINUP, source);   // from ATTRACT this goes straight through if upright
+}
+
+// 'exhibit on': needs zeroed + IMU + a throttle; arms the EDF itself.
+void exTurnOn() {
+  if (exThrottle <= 0.0f) {
+    Serial.println("ERROR: set 'exthr <percent>' first: the throttle that holds it up.");
+    return;
+  }
+  const char *why = notReadyReason();
+  if (why) { Serial.print("ERROR: "); Serial.println(why); return; }
+  if (edfSpinning()) { Serial.println("ERROR: 'stop' the EDF first."); return; }
+  if (!armed) {
+    if (millis() < ESC_ARM_WAIT_MS) { Serial.println("ERROR: ESC still starting, wait."); return; }
+    armed = true;
+    Serial.println("EDF ARMED (by 'exhibit on').");
+  }
+  exEnter(EX_SLEEP, "exhibit on");
+  Serial.println("Joystick button now STARTS a visitor session ('exhibit off' to stop).");
+}
+
+// Called every control step (200 Hz), after the safety checks.
+void updateExhibit() {
+  if (exState == EX_OFF) return;
+  unsigned long inState = millis() - exStateMs;
+
+  // Something outside the exhibit stopped things: end the session.
+  if (!Serial)  { exEnter(EX_OFF, "USB serial lost"); return; }
+  if (!armed)   { exEnter(EX_OFF, "disarmed"); return; }
+  if (exRunning() && targetPulse == ESC_MIN_US) { exEnter(EX_SLEEP, "EDF stopped"); return; }
+
+  const unsigned long stepMs = LOOP_US / 1000;
+  bool upright = fabsf(thetaDeg) < EX_UPRIGHT_DEG;
+
+  switch (exState) {
+    case EX_SLEEP:
+      if (pidOn && !edfSpinning()) setPID(false);   // fan stopped: center it
+      break;
+
+    case EX_SPINUP:
+      if (currentPulse < targetPulse) {
+        exStateMs = millis();          // lift timeout counts from full throttle
+      } else if (fabsf(thetaDeg) < EX_READY_DEG) {
+        exEnter(EX_COUNTDOWN, nullptr);
+      } else if (inState > EX_LIFT_TIMEOUT_MS) {
+        exEnter(EX_SLEEP, "never got upright: exthr too low?");
+      }
+      break;
+
+    case EX_COUNTDOWN:
+      if (inState >= EX_COUNTDOWN_MS) exEnter(EX_MANUAL, nullptr);
+      break;
+
+    case EX_MANUAL:
+      if (upright) exUpMs += stepMs;
+      if (inState >= exDurationMs(EX_MANUAL)) exEnter(EX_AUTO, nullptr);
+      break;
+
+    case EX_AUTO:
+      if (upright) exAutoUpMs += stepMs;
+      if (inState >= exDurationMs(EX_AUTO)) {
+        exEnter(EX_RESULT, nullptr);
+        Serial.print("EXHIBIT: score: visitor upright ");
+        Serial.print(exUpMs / 1000.0f, 1);   Serial.print(" of "); Serial.print(exManualS, 0);
+        Serial.print(" s, computer ");
+        Serial.print(exAutoUpMs / 1000.0f, 1); Serial.print(" of "); Serial.print(exAutoS, 0);
+        Serial.println(" s");
+      }
+      break;
+
+    case EX_RESULT:
+      if (inState >= EX_RESULT_MS) {
+        if (exIdleS > 0.0f) exEnter(EX_ATTRACT, nullptr);
+        else                exEnter(EX_SLEEP, "exidle 0");
+      }
+      break;
+
+    case EX_ATTRACT:
+      if (inState >= exDurationMs(EX_ATTRACT)) exEnter(EX_SLEEP, "idle");
+      break;
+
+    default:
+      break;
+  }
+}
+
+void printExhibitSettings() {
+  Serial.print("Exhibit: "); Serial.print(exState == EX_OFF ? "OFF" : "ON");
+  Serial.print(" state="); Serial.print(EX_NAMES[exState]);
+  Serial.print(" exthr=");  Serial.print(exThrottle, 1);
+  Serial.print(" exman=");  Serial.print(exManualS, 0);
+  Serial.print(" exauto="); Serial.print(exAutoS, 0);
+  Serial.print(" exidle="); Serial.println(exIdleS, 0);
+}
+
+// One machine-readable line for the exhibit page (20 per second, 'tele on'):
+// @S,ms,state,left_ms,tilt,rate,fan_cmd,edf_pct,edf_target,pid,armed,zeroed,
+//    imu,hall,visitor_up_ms,computer_up_ms,manual_ms,auto_ms,exthr,joy_deg
+// left_ms = time left in a timed state (0 otherwise).
+void printTelemetry() {
+  float pct = 100.0f * (currentPulse - ESC_MIN_US) / (ESC_MAX_US - ESC_MIN_US);
+  unsigned long dur = exDurationMs(exState), inState = millis() - exStateMs;
+  unsigned long left = (dur > inState) ? dur - inState : 0;
+  Serial.print("@S,");
+  Serial.print(millis());              Serial.print(',');
+  Serial.print(EX_NAMES[exState]);     Serial.print(',');
+  Serial.print(left);                  Serial.print(',');
+  Serial.print(thetaDeg, 2);           Serial.print(',');
+  Serial.print(rateDps, 1);            Serial.print(',');
+  Serial.print(fanCmdDeg, 1);          Serial.print(',');
+  Serial.print(pct, 1);                Serial.print(',');
+  Serial.print(targetThrottle, 1);     Serial.print(',');
+  Serial.print(pidOn ? 1 : 0);         Serial.print(',');
+  Serial.print(armed ? 1 : 0);         Serial.print(',');
+  Serial.print(zeroed ? 1 : 0);        Serial.print(',');
+  Serial.print(imuOK ? 1 : 0);         Serial.print(',');
+  Serial.print(hallOnArm() ? 1 : 0);   Serial.print(',');
+  Serial.print(exUpMs);                Serial.print(',');
+  Serial.print(exAutoUpMs);            Serial.print(',');
+  Serial.print(exDurationMs(EX_MANUAL)); Serial.print(',');
+  Serial.print(exDurationMs(EX_AUTO)); Serial.print(',');
+  Serial.print(exThrottle, 1);         Serial.print(',');
+  Serial.println(joystickDeg(), 1);
+}
+
 void onButtonPress() {
+  if (exState != EX_OFF) { exStartPressed("button"); return; }   // exhibit: START button
   if (!pidOn) {
     const char *why = notReadyReason();
     if (why) { Serial.print("Button: can't start PID, "); Serial.println(why); return; }
@@ -835,7 +1090,9 @@ void printStatus() {
   Serial.print(" | Hall: ");   Serial.print(hallOnArm() ? "ARM" : "-");
   Serial.print(" | EDF: ");   Serial.print(pct, 1);
   Serial.print("% -> ");      Serial.print(targetThrottle, 1);
-  Serial.print("% | Armed: "); Serial.println(armed ? "YES" : "NO");
+  Serial.print("% | Armed: "); Serial.print(armed ? "YES" : "NO");
+  if (exState != EX_OFF) { Serial.print(" | Exhibit: "); Serial.print(EX_NAMES[exState]); }
+  Serial.println();
 }
 
 // Arduino IDE 2 Serial Plotter format: "name:value" pairs.
@@ -875,9 +1132,18 @@ void printHelp() {
   Serial.println("  zero up         old way: hold UPRIGHT + still (re-measuring)");
   Serial.println("EDF:");
   Serial.println("  arm             unlock throttle");
-  Serial.println("  throttle 15     ramp to 15% (0..50)");
+  Serial.print  ("  throttle 15     ramp to 15% (0.."); Serial.print(MAX_THROTTLE, 0); Serial.println(")");
   Serial.println("  stop            ramp down to 0 (normal stop)");
   Serial.println("  estop / disarm  INSTANT cut (emergency only)");
+  Serial.println("EXHIBIT (visitor sessions, see section 10c):");
+  Serial.println("  exthr 35        exhibit throttle, % (must be set first)");
+  Serial.println("  exman 20        visitor's joystick time, s (5..120)");
+  Serial.println("  exauto 10       computer's turn after that, s (3..60)");
+  Serial.println("  exidle 60       fan keeps running for the next visitor, s (0..600)");
+  Serial.println("  exhibit on/off  button becomes START (arms the EDF) / normal");
+  Serial.println("  exhibit         show exhibit settings");
+  Serial.println("  go              same as pressing the button (exhibit on)");
+  Serial.println("  tele on/off     @S lines for the exhibit page, 20 per second");
   Serial.println("SETTINGS:");
   Serial.println("  save / load     store / reload settings (EEPROM)");
   Serial.println("  defaults        back to the starting settings");
@@ -917,6 +1183,14 @@ void handleCommand(char *cmd) {
   if (arg) { *arg = '\0'; arg++; } else { arg = (char *)""; }
   float v = 0.0f;
   bool hasNum = parseNumber(arg, v);
+
+  // ---- a manual control command while the exhibit is on: the operator
+  //      takes over, so the exhibit turns off first (fan ramps down) ----
+  if (exState != EX_OFF &&
+      (!strcmp(cmd, "pid") || !strcmp(cmd, "servo") || !strcmp(cmd, "throttle") ||
+       !strcmp(cmd, "l") || !strcmp(cmd, "c") || !strcmp(cmd, "r"))) {
+    exEnter(EX_OFF, "operator command");
+  }
 
   // ---- emergency ----
   if (!strcmp(cmd, "estop") || !strcmp(cmd, "disarm")) {
@@ -1016,15 +1290,58 @@ void handleCommand(char *cmd) {
     const char *why = notReadyReason();
     if (why) { Serial.print("ERROR: "); Serial.println(why); return; }
     armed = true;
-    Serial.println("EDF ARMED. 'throttle <0-50>' to spin, 'stop' to ramp down.");
+    Serial.print("EDF ARMED. 'throttle <0-"); Serial.print(MAX_THROTTLE, 0);
+    Serial.println(">' to spin, 'stop' to ramp down.");
   }
   else if (!strcmp(cmd, "throttle")) {
-    if (!hasNum || v < 0.0f) { Serial.println("ERROR: throttle 0 through 50"); return; }
-    if (v > MAX_THROTTLE) { Serial.println("ERROR: Maximum throttle is 50%."); return; }
+    if (!hasNum || v < 0.0f || v > MAX_THROTTLE) {
+      Serial.print("ERROR: throttle 0 through "); Serial.println(MAX_THROTTLE, 0);
+      return;
+    }
     setThrottleTarget(v);
   }
   else if (!strcmp(cmd, "stop")) {
     stopEDF("command");
+  }
+
+  // ---- exhibit ----
+  else if (!strcmp(cmd, "exhibit")) {
+    if (!strcmp(arg, "on"))        exTurnOn();
+    else if (!strcmp(arg, "off"))  { if (exState != EX_OFF) exEnter(EX_OFF, "exhibit off"); }
+    else if (*arg != '\0')         { Serial.println("ERROR: exhibit on / exhibit off"); return; }
+    printExhibitSettings();
+  }
+  else if (!strcmp(cmd, "exthr")) {
+    if (!hasNum || v <= 0.0f || v > MAX_THROTTLE) {
+      Serial.print("ERROR: exthr 1 through "); Serial.println(MAX_THROTTLE, 0);
+      return;
+    }
+    exThrottle = v;
+    if (exRunning()) setThrottleTarget(exThrottle);   // live change mid-session
+    printExhibitSettings();
+  }
+  else if (!strcmp(cmd, "exman") || !strcmp(cmd, "exauto") || !strcmp(cmd, "exidle")) {
+    float lo = 0, hi = 600;
+    if (cmd[2] == 'm') { lo = 5; hi = 120; }
+    if (cmd[2] == 'a') { lo = 3; hi = 60; }
+    if (!hasNum || v < lo || v > hi) {
+      Serial.print("ERROR: "); Serial.print(cmd); Serial.print(" ");
+      Serial.print(lo, 0); Serial.print(".."); Serial.println(hi, 0);
+      return;
+    }
+    if (cmd[2] == 'm') exManualS = v;
+    else if (cmd[2] == 'a') exAutoS = v;
+    else exIdleS = v;
+    printExhibitSettings();
+  }
+  else if (!strcmp(cmd, "go")) {
+    if (exState == EX_OFF) { Serial.println("ERROR: 'exhibit on' first."); return; }
+    exStartPressed("go");
+  }
+  else if (!strcmp(cmd, "tele")) {
+    if (!strcmp(arg, "on")) teleOn = true;
+    else if (!strcmp(arg, "off")) teleOn = false;
+    else { Serial.println("ERROR: tele on / tele off"); return; }
   }
 
   // ---- settings ----
@@ -1178,6 +1495,8 @@ void loop() {
       setPID(false);
     }
 
+    updateExhibit();    // visitor session timing (does nothing if exhibit off)
+
     updateJoystick();   // MANUAL mode only; ignored while PID is on
   }
 
@@ -1199,6 +1518,10 @@ void loop() {
   } else if (printMode == PRINT_PLOT && now - lastPrint >= 50) {
     lastPrint = now;
     printPlot();
+  }
+  if (teleOn && now - lastTele >= 50) {
+    lastTele = now;
+    printTelemetry();
   }
 
   // Discard anything the BusLinker sends back (echo of our own packets)

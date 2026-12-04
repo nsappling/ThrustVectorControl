@@ -1,0 +1,889 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TVC Exhibit</title>
+<!--
+  ============================================================
+  TVC EXHIBIT SCREEN (runs on the team laptop next to the rocket)
+  ============================================================
+  Open this file in Chrome or Edge (Web Serial only works there).
+  The Teensy (TVCPIDLiveTuning, "exhibit on") runs every visitor session:
+  timing, fan, safety. This page only SHOWS what the Teensy reports in its
+  "@S" telemetry lines and sends operator commands. If this page crashes,
+  the Teensy still finishes the session safely.
+
+  Operator panel: press the "o" key or click the faint gear, bottom right.
+  Demo mode (no hardware): operator panel -> "Demo mode". Space = button,
+  left/right arrows = joystick.
+
+  IMPORTANT: only one program can have the Teensy's port open. Close the
+  Arduino Serial Monitor before connecting, and press Disconnect (or close
+  this tab) before UPLOADING a sketch, or the upload fails with "Teensy did
+  not respond to a USB-based request to enter program mode".
+
+  Full notes: ground/exhibit/README.md. NOT TESTED ON HARDWARE YET.
+-->
+<style>
+  :root {
+    --bg: #0b1020;
+    --panel: #141b31;
+    --ink: #f4f6fb;
+    --muted: #9aa5c0;
+    --line: #2a3557;
+    --accent: #5b6472;          /* set per state from JS */
+    --good: #2ecc71;
+    --warn: #f5a623;
+    --bad: #ff5b5b;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    overflow: hidden;
+  }
+  button, input { font: inherit; }
+
+  /* ---------- visitor screen ---------- */
+  #app {
+    height: 100%;
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    background: radial-gradient(120% 90% at 75% 40%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 60%), var(--bg);
+    transition: background 0.6s;
+  }
+  header.top {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 18px 32px; letter-spacing: 0.18em; font-weight: 700; color: var(--muted);
+    font-size: clamp(12px, 1.3vw, 18px);
+  }
+  #conn { letter-spacing: 0.04em; font-weight: 600; }
+  #conn .dot { display: inline-block; width: 0.7em; height: 0.7em; border-radius: 50%; background: var(--bad); margin-right: 0.4em; vertical-align: -0.05em; }
+  #conn.ok .dot { background: var(--good); }
+  #conn.demo .dot { background: var(--warn); }
+
+  main.stage {
+    display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    gap: 24px; padding: 0 40px; min-height: 0; align-items: center;
+  }
+  .left { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+  #mode {
+    font-size: clamp(34px, 5.6vw, 92px); font-weight: 900; line-height: 1.0;
+    color: var(--accent); text-transform: uppercase; letter-spacing: 0.01em;
+    transition: color 0.4s;
+  }
+  #big {
+    font-size: clamp(80px, 14vw, 240px); font-weight: 900; line-height: 0.9;
+    font-variant-numeric: tabular-nums;
+  }
+  #big:empty, #live:empty, #sub:empty { display: none; }
+  #sub { font-size: clamp(18px, 2.2vw, 38px); line-height: 1.3; color: var(--ink); max-width: 28ch; }
+  .bar { height: 18px; border-radius: 9px; background: var(--line); overflow: hidden; max-width: 640px; }
+  .bar > div { height: 100%; width: 0%; background: var(--accent); border-radius: 9px; transition: width 0.1s linear; }
+  .bar.hidden { visibility: hidden; }
+  #live { font-size: clamp(18px, 2vw, 34px); color: var(--muted); font-variant-numeric: tabular-nums; }
+  #live b { color: var(--good); }
+
+  /* result card */
+  #result { display: none; flex-direction: column; gap: 14px; max-width: 680px; }
+  #result.show { display: flex; }
+  .row { display: grid; grid-template-columns: 7.5em 1fr 4.2em; align-items: center; gap: 14px; font-size: clamp(18px, 2vw, 32px); }
+  .row .meter { height: 34px; border-radius: 8px; background: var(--line); overflow: hidden; }
+  .row .meter > div { height: 100%; width: 0%; border-radius: 8px; transition: width 1.2s cubic-bezier(.2,.8,.2,1); }
+  .row .pct { font-weight: 800; text-align: right; font-variant-numeric: tabular-nums; }
+  #rowYou .meter > div { background: var(--good); }
+  #rowCpu .meter > div { background: #a78bfa; }
+  #verdict { font-size: clamp(22px, 2.8vw, 48px); font-weight: 800; }
+  #best { color: var(--muted); font-size: clamp(16px, 1.6vw, 26px); }
+
+  /* rocket drawing */
+  .right { display: flex; flex-direction: column; align-items: center; min-height: 0; height: 100%; justify-content: center; }
+  #rocketSvg { width: 100%; max-height: 72vh; }
+  #readout { display: flex; gap: 28px; color: var(--muted); font-size: clamp(14px, 1.5vw, 24px); font-variant-numeric: tabular-nums; }
+  #readout span b { color: var(--ink); }
+
+  footer.how {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; padding: 18px 40px 26px;
+  }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 18px; font-size: clamp(13px, 1.25vw, 20px); line-height: 1.35; color: var(--muted); }
+  .card b { color: var(--ink); display: block; margin-bottom: 4px; font-size: 1.08em; }
+
+  /* attention pulse on "press the button" */
+  .pulse { animation: pulse 1.6s ease-in-out infinite; }
+
+  /* flame flicker: each layer at its own rate so it never looks looped */
+  .flicker-a, .flicker-b, .flicker-c { transform-box: fill-box; transform-origin: 50% 0%; }
+  .flicker-a { animation: flickA 0.23s ease-in-out infinite alternate; }
+  .flicker-b { animation: flickB 0.17s ease-in-out infinite alternate; }
+  .flicker-c { animation: flickC 0.11s ease-in-out infinite alternate; }
+  @keyframes flickA { from { transform: scale(0.94, 0.9); } to { transform: scale(1.06, 1.08); } }
+  @keyframes flickB { from { transform: scale(1.05, 0.88); } to { transform: scale(0.95, 1.1); } }
+  @keyframes flickC { from { transform: scale(0.9, 0.92); opacity: 0.85; } to { transform: scale(1.1, 1.06); opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .flicker-a, .flicker-b, .flicker-c { animation: none; } }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+
+  #gear {
+    position: fixed; right: 10px; bottom: 8px; width: 30px; height: 30px; border-radius: 50%;
+    border: none; background: transparent; color: var(--muted); opacity: 0.25; cursor: pointer; font-size: 20px;
+  }
+  #gear:hover { opacity: 0.9; }
+
+  /* ---------- operator panel ---------- */
+  #op {
+    position: fixed; top: 0; right: 0; height: 100%; width: min(560px, 100%);
+    background: #0f1528f2; border-left: 1px solid var(--line); padding: 16px 18px;
+    overflow-y: auto; display: none; flex-direction: column; gap: 14px; font-size: 14px;
+    backdrop-filter: blur(6px);
+  }
+  #op.show { display: flex; }
+  #op h2 { margin: 0; font-size: 16px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+  #op h3 { margin: 0 0 6px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+  #op section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .btns { display: flex; flex-wrap: wrap; gap: 8px; }
+  .btn { background: #22305a; color: var(--ink); border: 1px solid #34457a; border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+  .btn:hover { filter: brightness(1.2); }
+  .btn:disabled { opacity: 0.4; cursor: default; filter: none; }
+  .btn.go { background: #1e5b3a; border-color: #2c8a57; }
+  .btn.warn { background: #6b4a12; border-color: #a8741c; }
+  .btn.danger { background: #8a1f1f; border-color: #c43a3a; font-weight: 700; }
+  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .grid4 label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 12px; }
+  .grid4 input { width: 100%; background: #0b1020; color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; }
+  #opStatus { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 12px; font-variant-numeric: tabular-nums; }
+  #opStatus .k { color: var(--muted); }
+  #log {
+    background: #070b16; border: 1px solid var(--line); border-radius: 8px; height: 230px; overflow-y: auto;
+    font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: 6px 8px; white-space: pre-wrap;
+  }
+  #log .err { color: var(--bad); }
+  #log .ex { color: #8fd3ff; }
+  #log .tx { color: var(--warn); }
+  .cmdline { display: flex; gap: 8px; margin-top: 8px; }
+  .cmdline input { flex: 1; background: #0b1020; color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .hint { color: var(--muted); font-size: 12px; line-height: 1.4; }
+  .warnbox { color: var(--warn); }
+
+  @media (max-width: 800px) {
+    body { overflow: auto; }
+    main.stage { grid-template-columns: 1fr; padding: 0 16px; }
+    footer.how { grid-template-columns: 1fr; padding: 16px; }
+    header.top { padding: 14px 16px; }
+  }
+</style>
+</head>
+<body>
+
+<div id="app">
+  <header class="top">
+    <div>THRUST VECTOR CONTROL</div>
+    <div id="conn"><span class="dot"></span><span id="connText">Not connected</span></div>
+  </header>
+
+  <main class="stage">
+    <section class="left">
+      <div id="mode">Paused</div>
+      <div id="big"></div>
+      <div id="sub">Please ask a team member for help.</div>
+      <div class="bar hidden" id="bar"><div id="barFill"></div></div>
+      <div id="live"></div>
+      <div id="result">
+        <div class="row" id="rowYou"><span>You</span><div class="meter"><div></div></div><span class="pct">0%</span></div>
+        <div class="row" id="rowCpu"><span>Computer</span><div class="meter"><div></div></div><span class="pct">0%</span></div>
+        <div id="verdict"></div>
+        <div id="best"></div>
+      </div>
+    </section>
+
+    <section class="right">
+      <!-- Side view. The pivot pin is at (0,0), a third of the way up the body
+           (CAD: 12 in tall body, pivot 4 in from the bottom; 1 in = 30 units).
+           The rocket rotates about the pin. The EDF sits in the lower chassis,
+           BELOW the pivot, on its own gimbal. SVG rotate() is clockwise-positive. -->
+      <svg id="rocketSvg" viewBox="-260 -340 520 540" aria-label="Rocket tilt">
+        <defs>
+          <!-- flame colours: hot near the duct, fading out at the tip -->
+          <linearGradient id="flameOuter" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ff7a1a" stop-opacity="0.95"/>
+            <stop offset="0.6" stop-color="#ff3d00" stop-opacity="0.6"/>
+            <stop offset="1" stop-color="#ff3d00" stop-opacity="0"/>
+          </linearGradient>
+          <linearGradient id="flameMid" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ffd23f"/>
+            <stop offset="1" stop-color="#ff9f1a" stop-opacity="0"/>
+          </linearGradient>
+          <linearGradient id="flameCore" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ffffff"/>
+            <stop offset="1" stop-color="#fff3b0" stop-opacity="0"/>
+          </linearGradient>
+          <filter id="glow" x="-100%" y="-50%" width="300%" height="200%">
+            <feGaussianBlur stdDeviation="6"/>
+          </filter>
+        </defs>
+        <!-- upright zone (+/- UPRIGHT_DEG), centred on the pivot -->
+        <path id="zone" fill="#2ecc71" fill-opacity="0.13" stroke="#2ecc71" stroke-opacity="0.5" stroke-dasharray="6 6"/>
+        <text id="zoneLabel" x="0" y="-322" text-anchor="middle" fill="#2ecc71" fill-opacity="0.8" font-size="16" font-weight="700" letter-spacing="2">UPRIGHT ZONE</text>
+        <!-- ground, the A-frame holding the pivot pin (behind the rocket), guard arms -->
+        <line x1="-230" y1="172" x2="230" y2="172" stroke="#2a3557" stroke-width="4"/>
+        <path d="M -78 172 L -12 -6 L 12 -6 L 78 172 Z" fill="#232d4d"/>
+        <line id="armL" stroke="#56607a" stroke-width="10" stroke-linecap="round"/>
+        <line id="armR" stroke="#56607a" stroke-width="10" stroke-linecap="round"/>
+        <!-- rocket (rotated about the pivot by the tilt) -->
+        <g id="rocket">
+          <path d="M -48 66 L -74 120 L -48 120 Z M 48 66 L 74 120 L 48 120 Z" fill="#c0392b"/>
+          <path id="body" d="M -48 120 L -48 -240 Q 0 -330 48 -240 L 48 120 Z" fill="#e8ecf5" stroke="#2ecc71" stroke-width="5"/>
+          <circle cx="0" cy="-190" r="13" fill="#5ab0ff" stroke="#39456b" stroke-width="3"/>
+          <rect x="-48" y="-120" width="96" height="10" fill="#c0392b"/>
+          <!-- lower chassis, cut away to show the EDF -->
+          <rect x="-38" y="16" width="76" height="98" rx="6" fill="#1b2442" stroke="#39456b" stroke-width="2"/>
+          <!-- EDF on its gimbal (rotated by the fan command, relative to the body) -->
+          <g id="edf" transform="translate(0,62)">
+            <!-- flame out of the bottom of the duct; JS scales it with throttle -->
+            <g id="flame" transform="translate(0,30) scale(1,0)">
+              <g class="flicker-a">
+                <path d="M -24 0 Q -30 45 0 100 Q 30 45 24 0 Z" fill="#ff5a1f" opacity="0.55" filter="url(#glow)"/>
+                <path d="M -19 0 Q -24 42 0 100 Q 24 42 19 0 Z" fill="url(#flameOuter)"/>
+              </g>
+              <path class="flicker-b" d="M -13 0 Q -16 30 0 70 Q 16 30 13 0 Z" fill="url(#flameMid)"/>
+              <path class="flicker-c" d="M -7 0 Q -8 16 0 38 Q 8 16 7 0 Z" fill="url(#flameCore)"/>
+            </g>
+            <rect x="-24" y="-30" width="48" height="60" rx="8" fill="#39456b" stroke="#8b95ad" stroke-width="2"/>
+            <line x1="-16" y1="-8" x2="16" y2="-8" stroke="#8b95ad" stroke-width="2"/>
+            <line x1="-16" y1="2" x2="16" y2="2" stroke="#8b95ad" stroke-width="2"/>
+            <circle cx="0" cy="0" r="4" fill="#8b95ad"/>
+          </g>
+        </g>
+        <!-- pivot pin, on top -->
+        <circle cx="0" cy="0" r="10" fill="#f4f6fb" stroke="#39456b" stroke-width="3"/>
+      </svg>
+      <div id="readout">
+        <span>Tilt <b id="rTilt">--</b></span>
+        <span>Fan <b id="rFan">--</b></span>
+        <span>Thrust <b id="rThr">--</b></span>
+      </div>
+    </section>
+  </main>
+
+  <footer class="how">
+    <div class="card"><b>1. The fan lifts it</b>A ducted fan blows air down, pushing the rocket up, like a rocket engine.</div>
+    <div class="card"><b>2. Tilting the fan steers it</b>Real rockets swivel ("gimbal") their engines to steer. Your joystick tilts the fan.</div>
+    <div class="card"><b>3. A computer can do it too</b>A motion sensor measures the tilt 200 times a second. A PID controller turns that into fan moves.</div>
+  </footer>
+</div>
+
+<button id="gear" title="Operator panel (o)">&#9881;</button>
+
+<!-- ============ OPERATOR PANEL ============ -->
+<aside id="op">
+  <div style="display:flex;justify-content:space-between;align-items:center">
+    <h2>Operator panel</h2>
+    <button class="btn" id="opClose">Close (o)</button>
+  </div>
+
+  <section>
+    <h3>Connection</h3>
+    <div class="btns">
+      <button class="btn go" id="bConnect">Connect Teensy</button>
+      <button class="btn" id="bDisconnect">Disconnect</button>
+      <button class="btn" id="bDemo">Demo mode: off</button>
+      <button class="btn" id="bFull">Fullscreen (f)</button>
+      <button class="btn" id="bSound">Sound: on</button>
+    </div>
+    <p class="hint" id="serialHint">Close the Arduino Serial Monitor first: only one program can have the port open.
+      Closing this page or unplugging USB makes the Teensy ramp the EDF down and turn the exhibit off.</p>
+  </section>
+
+  <section>
+    <h3>Exhibit settings (sent on connect, saved in this browser)</h3>
+    <div class="grid4">
+      <label>exthr: throttle (%)<input id="sThr" type="number" min="1" max="60" step="1" placeholder="required"></label>
+      <label>exman: max visitor (s)<input id="sMan" type="number" min="10" max="300" step="5" value="60"></label>
+      <label>exauto: computer (s)<input id="sAuto" type="number" min="3" max="60" step="1" value="10"></label>
+    </div>
+    <div class="btns" style="margin-top:8px">
+      <button class="btn" id="bSendSet">Send settings</button>
+    </div>
+    <p class="hint">exthr = the throttle that actually holds the rocket up (found by testing; capped at MAX_THROTTLE in the sketch). No default on purpose.
+      exman = the longest a visitor can fly before the computer takes over anyway (they normally press the button sooner).</p>
+  </section>
+
+  <section>
+    <h3>Control</h3>
+    <div class="btns">
+      <button class="btn go" id="bExOn">Exhibit ON</button>
+      <button class="btn" id="bExOff">Exhibit OFF</button>
+      <button class="btn" id="bGo">Start session (go)</button>
+      <button class="btn warn" id="bStop">Stop (ramp down)</button>
+      <button class="btn danger" id="bEstop">E-STOP (instant cut)</button>
+    </div>
+    <p class="hint">E-STOP cuts the EDF instantly and disarms; it can trip the PSU's overvoltage latch. Use Stop unless it's an emergency. Neither replaces a hand on the AC switch.</p>
+    <div id="opStatus" style="margin-top:8px"></div>
+  </section>
+
+  <section>
+    <h3>Console</h3>
+    <div class="btns" style="margin-bottom:8px">
+      <button class="btn" data-cmd="help">help</button>
+      <button class="btn" data-cmd="set">set</button>
+      <button class="btn" data-cmd="exhibit">exhibit</button>
+      <button class="btn" data-cmd="status">status lines</button>
+      <button class="btn" data-cmd="quiet">quiet</button>
+      <button class="btn" data-cmd="tele on">tele on</button>
+      <button class="btn" data-cmd="zero">zero</button>
+    </div>
+    <div id="log"></div>
+    <form class="cmdline" id="cmdForm">
+      <input id="cmdInput" placeholder="command, e.g. kp 2.5   (Enter to send)" autocomplete="off">
+      <button class="btn">Send</button>
+    </form>
+  </section>
+
+  <section>
+    <h3>Today</h3>
+    <div id="today" class="hint"></div>
+    <div class="btns" style="margin-top:8px"><button class="btn" id="bResetToday">Reset today's stats</button></div>
+  </section>
+</aside>
+
+<script>
+"use strict";
+
+// ============================================================
+// SETTINGS
+// ============================================================
+
+const UPRIGHT_DEG = 10;      // must match EX_UPRIGHT_DEG in the sketch (score zone)
+const ARM_DEG = 30;          // guard arms at +/-30 deg, = |REST_ARM_DEG| in the sketch
+const FAN_DRAW_SIGN = 1;     // flip if the drawn fan tilts the wrong way vs the real one
+const STALE_MS = 1500;       // no @S line for this long = "no signal"
+const TEENSY_VID = 0x16C0;   // PJRC USB vendor ID (port picker filter)
+
+// What the visitor sees in each state. {big} / {left} filled in by render().
+const VIEW = {
+  NOLINK:  { color: "#5b6472", mode: "Paused",          sub: "Please ask a team member for help." },
+  OFF:     { color: "#5b6472", mode: "Paused",          sub: "Please ask a team member for help." },
+  SLEEP:   { color: "#3b82f6", mode: "Ready to fly",    sub: "Press the joystick button to start the fan.", pulse: true },
+  SPINUP:  { color: "#f5a623", mode: "Fan starting",    sub: "When the bar is full, the joystick is yours. Your job: stand the rocket up!" },
+  MANUAL:  { color: "#2ecc71", mode: "You're flying!",  sub: "Tilt the fan with the stick. Keep the rocket in the green zone. Press the button to let the computer take over." },
+  AUTO:    { color: "#a78bfa", mode: "Computer's turn", sub: "Hands off! Watch the computer catch it. It corrects the fan 200 times a second." },
+  LANDING: { color: "#facc15", mode: "How did you do?", sub: "" },
+};
+
+// ============================================================
+// SMALL HELPERS
+// ============================================================
+
+const $ = (id) => document.getElementById(id);
+function store(key, val) { try { localStorage.setItem("tvcx." + key, JSON.stringify(val)); } catch (e) {} }
+function recall(key, dflt) { try { const v = localStorage.getItem("tvcx." + key); return v === null ? dflt : JSON.parse(v); } catch (e) { return dflt; } }
+const todayKey = () => new Date().toISOString().slice(0, 10);
+
+// ---- console log (operator panel) ----
+const logEl = $("log");
+function log(text, cls) {
+  const div = document.createElement("div");
+  if (cls) div.className = cls;
+  div.textContent = text;
+  logEl.appendChild(div);
+  while (logEl.childNodes.length > 400) logEl.removeChild(logEl.firstChild);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+// ---- sound (Web Audio beeps; needs a click first, e.g. Connect) ----
+let soundOn = recall("sound", true);
+let audio = null;
+function beep(freq, dur, vol = 0.15) {
+  if (!soundOn) return;
+  try {
+    audio = audio || new AudioContext();
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = freq; o.type = "sine";
+    g.gain.setValueAtTime(vol, audio.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + dur);
+    o.connect(g).connect(audio.destination);
+    o.start(); o.stop(audio.currentTime + dur);
+  } catch (e) {}
+}
+
+// ============================================================
+// TELEMETRY (from the Teensy, or from the demo simulator)
+// ============================================================
+// @S,ms,state,left_ms,tilt,rate,fan_cmd,edf_pct,edf_target,pid,armed,zeroed,
+//    imu,hall,visitor_up_ms,computer_up_ms,manual_ms,auto_ms,exthr,joy_deg
+
+let T = null;              // latest telemetry
+let lastTeleAt = 0;        // performance.now() of the latest @S
+let prevState = null;
+let resultShown = null;    // {you, cpu, ...} shown while LANDING
+
+function parseTelemetry(line) {
+  const f = line.split(",");
+  if (f.length < 20) return null;
+  const n = (i) => parseFloat(f[i]);
+  return {
+    ms: n(1), state: f[2], left: n(3), tilt: n(4), rate: n(5), fan: n(6),
+    edf: n(7), edfTarget: n(8), pid: f[9] === "1", armed: f[10] === "1",
+    zeroed: f[11] === "1", imu: f[12] === "1", hall: f[13] === "1",
+    upMs: n(14), autoUpMs: n(15), manMs: n(16), autoMs: n(17), exthr: n(18), joy: n(19),
+  };
+}
+
+function handleLine(line) {
+  if (line.startsWith("@S,")) {
+    const t = parseTelemetry(line);
+    if (!t) return;
+    T = t;
+    lastTeleAt = performance.now();
+    if (t.state !== prevState) onTransition(prevState, t.state);
+    prevState = t.state;
+    return;
+  }
+  if (line.startsWith("@")) return;
+  const cls = /ERROR|EMERGENCY|STOP \(/.test(line) ? "err" : line.startsWith("EXHIBIT") ? "ex" : "";
+  log(line, cls);
+}
+
+function onTransition(from, to) {
+  if (to === "MANUAL") beep(990, 0.45, 0.2);
+  if (to === "AUTO") { beep(660, 0.15); setTimeout(() => beep(440, 0.3), 170); }
+  // Score: the session's counters are final once AUTO has ended
+  if (to === "LANDING" && from === "AUTO" && T) {
+    const you = T.manMs > 0 ? T.upMs / T.manMs : 0;
+    const cpu = T.autoMs > 0 ? T.autoUpMs / T.autoMs : 0;
+    resultShown = { you, cpu, upS: T.upMs / 1000, manS: T.manMs / 1000 };
+    recordScore(you);
+    beep(523, 0.15); setTimeout(() => beep(659, 0.15), 160); setTimeout(() => beep(784, 0.35), 320);
+  }
+  if (to !== "LANDING") resultShown = null;
+}
+
+// ---- today's stats (this browser only) ----
+function getToday() {
+  const d = recall("today", null);
+  return d && d.date === todayKey() ? d : { date: todayKey(), sessions: 0, best: 0 };
+}
+function recordScore(frac) {
+  const d = getToday();
+  d.sessions += 1;
+  d.isBest = frac > d.best;
+  d.best = Math.max(d.best, frac);
+  store("today", d);
+  renderToday();
+}
+function renderToday() {
+  const d = getToday();
+  $("today").textContent = `${d.date}: ${d.sessions} visitor sessions, best ${Math.round(d.best * 100)}% upright.`;
+}
+
+// ============================================================
+// DRAWING
+// ============================================================
+
+function polar(r, deg) { const a = deg * Math.PI / 180; return [r * Math.sin(a), -r * Math.cos(a)]; }
+(function drawStatic() {
+  const R = 300, [x1, y1] = polar(R, -UPRIGHT_DEG), [x2, y2] = polar(R, UPRIGHT_DEG);
+  $("zone").setAttribute("d", `M 0 0 L ${x1} ${y1} A ${R} ${R} 0 0 1 ${x2} ${y2} Z`);
+  // Guard arms: posts from the ground that the body's side rests against at
+  // +/- ARM_DEG (tilt -30 = leaning RIGHT on screen). Contact point = body
+  // edge (x = 48) at 150 units (5 in) above the pivot, rotated by the rest angle.
+  for (const [id, side] of [["armR", 1], ["armL", -1]]) {
+    const a = side * ARM_DEG * Math.PI / 180, x = side * (48 + 6), y = -150;
+    const cx = x * Math.cos(a) - y * Math.sin(a), cy = x * Math.sin(a) + y * Math.cos(a);
+    const el = $(id);
+    el.setAttribute("x1", cx + side * 30); el.setAttribute("y1", 172); el.setAttribute("x2", cx); el.setAttribute("y2", cy);
+  }
+})();
+
+// Fixed decimals without "-0.0"
+function fmt(x, d) { const s = x.toFixed(d); return /^-0\.?0*$/.test(s) ? s.slice(1) : s; }
+
+function setText(id, s) { const el = $(id); if (el.textContent !== s) el.textContent = s; }
+
+function render() {
+  requestAnimationFrame(render);
+  const now = performance.now();
+  const linked = link.kind !== "none";
+  const fresh = T && now - lastTeleAt < STALE_MS;
+  const state = !linked || !fresh ? "NOLINK" : (VIEW[T.state] ? T.state : "OFF");
+  const v = VIEW[state];
+
+  document.documentElement.style.setProperty("--accent", v.color);
+  setText("mode", v.mode);
+  $("mode").classList.toggle("pulse", !!v.pulse);
+
+  // Connection badge
+  const conn = $("conn");
+  conn.className = link.kind === "serial" ? "ok" : link.kind === "demo" ? "demo" : "";
+  setText("connText", link.kind === "serial" ? (fresh ? "Live" : "Connected, no data") : link.kind === "demo" ? "Demo (simulated)" : "Not connected");
+
+  // Big number / sub text / bar / live line
+  let big = "", sub = v.sub, bar = null, live = "";
+  const secs = fresh ? Math.ceil(T.left / 1000) : 0;
+  if (state === "SPINUP") {
+    bar = T.edfTarget > 0 ? T.edf / T.edfTarget : 0;
+    live = "Hands on the joystick...";
+  }
+  if (state === "MANUAL") {
+    big = `${Math.floor(T.manMs / 1000)} s`;            // how long they've been flying
+    const inZone = Math.abs(T.tilt) < UPRIGHT_DEG;
+    live = `Upright: <b>${(T.upMs / 1000).toFixed(1)} s</b>` + (inZone ? "" : "  &mdash; bring it back!");
+    if (T.left > 0 && T.left < 10000) live += `<br>Computer takes over in ${secs} s`;
+  }
+  if (state === "AUTO") {
+    big = String(secs);
+    bar = T.autoMs > 0 ? T.left / T.autoMs : 0;
+  }
+  if (state === "LANDING") {
+    sub = resultShown
+      ? `You kept it upright ${resultShown.upS.toFixed(1)} of ${resultShown.manS.toFixed(1)} seconds. The fan is landing it now.`
+      : "The fan is landing the rocket.";
+  }
+  setText("big", big);
+  setText("sub", sub);
+  $("bar").classList.toggle("hidden", bar === null);
+  if (bar !== null) $("barFill").style.width = (Math.max(0, Math.min(1, bar)) * 100).toFixed(1) + "%";
+  if ($("live").innerHTML !== live) $("live").innerHTML = live;
+
+  // Result card
+  const showResult = state === "LANDING" && resultShown;
+  $("result").classList.toggle("show", !!showResult);
+  if (showResult) {
+    const you = Math.round(resultShown.you * 100), cpu = Math.round(resultShown.cpu * 100);
+    $("rowYou").querySelector(".meter > div").style.width = you + "%";
+    $("rowCpu").querySelector(".meter > div").style.width = cpu + "%";
+    setText2("#rowYou .pct", you + "%");
+    setText2("#rowCpu .pct", cpu + "%");
+    setText("verdict", verdict(resultShown.you));
+    const d = getToday();
+    setText("best", d.isBest && d.sessions > 1 ? "New best score today!" : `Best today: ${Math.round(d.best * 100)}%`);
+  } else {
+    $("rowYou").querySelector(".meter > div").style.width = "0%";
+    $("rowCpu").querySelector(".meter > div").style.width = "0%";
+  }
+
+  // Rocket drawing
+  const tilt = fresh ? T.tilt : -ARM_DEG;
+  const fan = fresh ? T.fan : 0;
+  const edf = fresh ? T.edf : 0;
+  $("rocket").setAttribute("transform", `rotate(${(-tilt).toFixed(2)})`);   // tilt -30 = leaning right
+  $("edf").setAttribute("transform", `translate(0,62) rotate(${(FAN_DRAW_SIGN * fan).toFixed(1)})`);
+  // Flame: grows with throttle (full size from 40 %), gone when the EDF is off.
+  // Full length 80 units ends about at the ground line when upright.
+  const k = Math.min(1, edf / 40);
+  $("flame").setAttribute("transform", `translate(0,30) scale(${(0.7 + 0.3 * k).toFixed(3)},${(edf > 0.5 ? 0.15 + 0.65 * k : 0).toFixed(3)})`);
+  $("body").setAttribute("stroke", Math.abs(tilt) < UPRIGHT_DEG ? "#2ecc71" : "#f5a623");
+  setText("rTilt", fresh ? `${fmt(T.tilt, 1)}°` : "--");
+  setText("rFan", fresh ? `${fmt(T.fan, 0)}°` : "--");
+  setText("rThr", fresh ? `${fmt(T.edf, 0)}%` : "--");
+
+  renderOpStatus(fresh);
+}
+function setText2(sel, s) { const el = document.querySelector(sel); if (el.textContent !== s) el.textContent = s; }
+
+function verdict(frac) {
+  if (frac >= 0.9) return "Rocket scientist! Nearly as steady as the computer.";
+  if (frac >= 0.6) return "Great flying!";
+  if (frac >= 0.3) return "Nice try! It's harder than it looks.";
+  return "Tough one! That's why rockets use computers.";
+}
+
+function renderOpStatus(fresh) {
+  if (!$("op").classList.contains("show")) return;
+  const rows = fresh ? [
+    ["state", T.state], ["tilt", fmt(T.tilt, 1) + "°"], ["fan", fmt(T.fan, 1) + "°"],
+    ["EDF", `${T.edf.toFixed(1)} → ${T.edfTarget.toFixed(1)}%`], ["exthr", T.exthr.toFixed(1) + "%"], ["PID", T.pid ? "on" : "off"],
+    ["armed", T.armed ? "YES" : "no"], ["zeroed", T.zeroed ? "yes" : "NO"], ["IMU", T.imu ? "ok" : "FAULT"],
+    ["hall", T.hall ? "on arm" : "-"], ["joy", fmt(T.joy, 1) + "°"], ["left", (T.left / 1000).toFixed(1) + " s"],
+  ] : [["telemetry", link.kind === "none" ? "not connected" : "none yet (try 'tele on')"]];
+  const html = rows.map(([k, v]) => `<span><span class="k">${k}</span> ${v}</span>`).join("");
+  if ($("opStatus").innerHTML !== html) $("opStatus").innerHTML = html;
+  const warn = fresh && T.state === "OFF" ? "Exhibit is OFF on the Teensy: press Exhibit ON." :
+               fresh && !T.zeroed ? "Not zeroed: rest it on the right arm, hands off, 'zero'." : "";
+  $("bExOn").title = warn;
+}
+
+// ============================================================
+// LINK: Web Serial to the Teensy, or the demo simulator
+// ============================================================
+
+const link = { kind: "none", port: null, writer: null, reader: null, closing: false };
+
+function send(cmd) {
+  log("> " + cmd, "tx");
+  if (link.kind === "demo") { demo.command(cmd); return; }
+  if (link.kind !== "serial" || !link.writer) { log("(not connected)", "err"); return; }
+  link.writer.write(new TextEncoder().encode(cmd + "\n")).catch((e) => log("write failed: " + e, "err"));
+}
+
+async function openPort(port) {
+  if (link.kind === "demo") stopDemo();
+  if (link.port) await closePort();
+  try {
+    await port.open({ baudRate: 115200 });
+  } catch (e) {
+    log("Could not open the port: " + e.message + " (Serial Monitor still open?)", "err");
+    return;
+  }
+  // The sketch treats "no DTR" as "USB serial lost" and ramps the EDF down,
+  // so make sure DTR is asserted.
+  try { await port.setSignals({ dataTerminalReady: true, requestToSend: true }); } catch (e) {}
+  link.port = port; link.kind = "serial"; link.closing = false;
+  link.writer = port.writable.getWriter();
+  log("Connected to the Teensy.", "ex");
+  readLoop(port);
+  setTimeout(onLinkUp, 400);
+}
+
+async function readLoop(port) {
+  const dec = new TextDecoder();
+  let buf = "";
+  while (port.readable && !link.closing) {
+    link.reader = port.readable.getReader();
+    try {
+      for (;;) {
+        const { value, done } = await link.reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf("\n")) >= 0) {
+          handleLine(buf.slice(0, i).replace(/\r$/, ""));
+          buf = buf.slice(i + 1);
+        }
+        if (buf.length > 4096) buf = "";
+      }
+    } catch (e) {
+      if (!link.closing) log("Serial read error: " + e.message, "err");
+    } finally {
+      try { link.reader.releaseLock(); } catch (e) {}
+    }
+  }
+  if (!link.closing && link.port === port) markDisconnected("USB link lost");
+}
+
+async function closePort() {
+  const port = link.port;
+  if (!port) return;
+  link.closing = true;
+  try { if (link.reader) await link.reader.cancel(); } catch (e) {}
+  try { if (link.writer) { link.writer.releaseLock(); } } catch (e) {}
+  await new Promise((r) => setTimeout(r, 50));     // let readLoop release its lock
+  try { await port.close(); } catch (e) {}
+  link.port = null; link.writer = null; link.reader = null; link.kind = "none";
+}
+
+function markDisconnected(why) {
+  log("Disconnected: " + why, "err");
+  link.port = null; link.writer = null; link.reader = null; link.kind = "none";
+  T = null; prevState = null;
+}
+
+// Right after connecting: telemetry on, human status lines off, push settings.
+function onLinkUp() {
+  send("tele on");
+  send("quiet");
+  const s = readSettings();
+  if (s.thr > 0) sendSettings();
+  else log("Set exthr in the operator panel, then Send settings.", "err");
+  send("exhibit");
+}
+
+// ---- settings fields ----
+function readSettings() {
+  return { thr: parseFloat($("sThr").value) || 0, man: parseFloat($("sMan").value) || 60,
+           auto: parseFloat($("sAuto").value) || 10 };
+}
+function sendSettings() {
+  const s = readSettings();
+  store("settings2", s);
+  if (s.thr > 0) send("exthr " + s.thr); else log("exthr not set", "err");
+  send("exman " + s.man);
+  send("exauto " + s.auto);
+}
+(function loadSettings() {
+  // "settings2" since exman became the visitor's MAX time; from the older
+  // "settings" only the throttle carries over.
+  const s = recall("settings2", null) || { thr: (recall("settings", null) || {}).thr };
+  if (s.thr > 0) $("sThr").value = s.thr;
+  if (s.man) $("sMan").value = s.man;
+  if (s.auto) $("sAuto").value = s.auto;
+})();
+
+// ============================================================
+// DEMO SIMULATOR (no hardware). Same session logic as the sketch's
+// section 10c, with a made-up pendulum. For previewing the screen only:
+// the physics numbers mean nothing.
+// ============================================================
+
+const demo = {
+  timer: null, t: 0,
+  th: -ARM_DEG, w: 0, fanAct: 0, fan: 0, edf: 0, target: 0, armed: true, pid: false,
+  state: "OFF", stateT: 0, up: 0, manT: 0, autoUp: 0, thr: 40, man: 60, auto: 10, stick: 0, keys: {},
+  dur(s) { return { MANUAL: this.man, AUTO: this.auto }[s] || 0; },
+  enter(s, why) {
+    this.state = s; this.stateT = this.t;
+    handleLine(`EXHIBIT: ${s}${why ? " (" + why + ")" : ""}`);
+    if (s === "OFF" || s === "SLEEP" || s === "LANDING") this.target = 0;
+    if (s === "SPINUP") { this.pid = false; this.target = this.thr; this.up = this.manT = this.autoUp = 0; }
+    if (s === "MANUAL") this.pid = false;
+    if (s === "AUTO") this.pid = true;
+  },
+  press() {
+    if (this.state === "SLEEP") this.enter("SPINUP", "button");
+    else if (this.state === "MANUAL" && this.t - this.stateT >= 1) this.enter("AUTO", "button");
+  },
+  command(c) {
+    const [w, a] = c.trim().toLowerCase().split(/\s+/);
+    const v = parseFloat(a);
+    if (w === "exhibit" && a === "on") { this.armed = true; this.enter("SLEEP", "exhibit on"); }
+    else if (w === "exhibit" && a === "off") this.enter("OFF", "exhibit off");
+    else if (w === "go") this.press();
+    else if (w === "stop") { this.target = 0; handleLine("STOP (command): EDF ramping down to 0%."); }
+    else if (w === "estop" || w === "disarm") { this.target = 0; this.edf = 0; this.armed = false; handleLine("EMERGENCY STOP (command)"); }
+    else if (w === "exthr" && v > 0) { this.thr = v; if (this.running()) this.target = v; }
+    else if (w === "exman" && v > 0) this.man = v;
+    else if (w === "exauto" && v > 0) this.auto = v;
+    else if (["tele", "quiet", "exhibit", "status", "help", "set"].includes(w)) {}
+    else handleLine("(demo) '" + c + "' ignored");
+  },
+  running() { return ["SPINUP", "MANUAL", "AUTO"].includes(this.state); },
+  step(dt) {
+    this.t += dt;
+    const D = Math.PI / 180;
+    // throttle ramp, 4 %/s like the sketch
+    this.edf += Math.sign(this.target - this.edf) * Math.min(Math.abs(this.target - this.edf), 4 * dt);
+    // controller / joystick (the stick only works in MANUAL, like the sketch)
+    const kL = this.keys;
+    const want = (kL.ArrowRight ? 1 : 0) - (kL.ArrowLeft ? 1 : 0);
+    this.stick += (want - this.stick) * Math.min(1, dt * 6);
+    if (this.pid) this.fan = Math.max(-90, Math.min(90, -2 * this.th - 0.2 * this.w));
+    else this.fan = this.state === "MANUAL" ? this.stick * 45 : 0;
+    // toy pendulum
+    this.fanAct += (this.fan - this.fanAct) * Math.min(1, dt / 0.03);
+    const thrust = this.edf / 40;
+    const acc = 8 * Math.sin(this.th * D) + 12 * thrust * Math.sin(this.fanAct * D) - 0.6 * this.w * D + (Math.random() - 0.5) * 0.6;
+    this.w += acc / D * dt; this.th += this.w * dt;
+    if (this.th < -ARM_DEG) { this.th = -ARM_DEG; this.w = Math.max(0, this.w); }
+    if (this.th > ARM_DEG) { this.th = ARM_DEG; this.w = Math.min(0, this.w); }
+    // session logic (mirror of updateExhibit)
+    const inS = this.t - this.stateT, upright = Math.abs(this.th) < UPRIGHT_DEG;
+    if (this.state === "OFF") return;
+    if (!this.armed) { this.enter("OFF", "disarmed"); return; }
+    if (this.running() && this.target === 0) { this.enter("SLEEP", "EDF stopped"); return; }
+    switch (this.state) {
+      case "SLEEP": if (this.edf <= 0) this.pid = false; break;
+      case "SPINUP": if (this.edf >= this.target) this.enter("MANUAL"); break;
+      case "MANUAL":
+        this.manT += dt; if (upright) this.up += dt;
+        if (inS >= this.man) this.enter("AUTO", "visitor time limit");
+        break;
+      case "AUTO": if (upright) this.autoUp += dt; if (inS >= this.auto) this.enter("LANDING"); break;
+      case "LANDING": if (this.edf <= 0) this.enter("SLEEP"); break;
+    }
+  },
+  tele() {
+    const left = Math.max(0, this.dur(this.state) - (this.t - this.stateT)) * 1000;
+    handleLine(["@S", Math.round(this.t * 1000), this.state, Math.round(left), this.th.toFixed(2), this.w.toFixed(1),
+      this.fan.toFixed(1), this.edf.toFixed(1), this.target.toFixed(1), +this.pid, +this.armed, 1, 1, +(this.th < -ARM_DEG + 1),
+      Math.round(this.up * 1000), Math.round(this.autoUp * 1000), Math.round(this.manT * 1000), this.auto * 1000, this.thr.toFixed(1),
+      (this.state === "MANUAL" ? this.stick * 45 : 0).toFixed(1)].join(","));
+  },
+};
+
+function startDemo() {
+  if (link.port) closePort();
+  link.kind = "demo";
+  const s = readSettings();
+  if (s.thr > 0) demo.thr = s.thr;
+  demo.man = s.man; demo.auto = s.auto;
+  demo.th = -ARM_DEG; demo.w = 0; demo.edf = 0; demo.target = 0; demo.armed = true;
+  demo.enter("SLEEP", "demo");
+  let acc = 0, last = performance.now();
+  demo.timer = setInterval(() => {
+    const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now;
+    for (let k = 0; k < 4; k++) demo.step(dt / 4);
+    acc += dt; if (acc >= 0.05) { acc = 0; demo.tele(); }
+  }, 10);
+  log("Demo mode: Space = joystick button, Left/Right arrows = joystick.", "ex");
+  $("bDemo").textContent = "Demo mode: ON";
+}
+function stopDemo() {
+  clearInterval(demo.timer); demo.timer = null;
+  link.kind = "none"; T = null; prevState = null;
+  $("bDemo").textContent = "Demo mode: off";
+}
+
+// ============================================================
+// UI WIRING
+// ============================================================
+
+function toggleOp(show) { $("op").classList.toggle("show", show ?? !$("op").classList.contains("show")); }
+$("gear").onclick = () => toggleOp();
+$("opClose").onclick = () => toggleOp(false);
+
+$("bConnect").onclick = async () => {
+  manualDisconnect = false;
+  if (!("serial" in navigator)) { log("This browser has no Web Serial. Use Chrome or Edge.", "err"); return; }
+  try {
+    const port = await navigator.serial.requestPort({ filters: [{ usbVendorId: TEENSY_VID }] });
+    await openPort(port);
+  } catch (e) { log("No port chosen (" + e.message + ")", "err"); }
+};
+// A manual Disconnect stays disconnected (no auto-reconnect) until Connect
+// is pressed again, so the Arduino IDE can upload while this page is open.
+let manualDisconnect = false;
+$("bDisconnect").onclick = async () => {
+  if (link.kind === "demo") { stopDemo(); return; }
+  manualDisconnect = true;
+  await closePort();
+  log("Disconnected. The port is free for the Arduino IDE now; press Connect Teensy when done.", "ex");
+};
+$("bDemo").onclick = () => (link.kind === "demo" ? stopDemo() : startDemo());
+$("bFull").onclick = () => toggleFullscreen();
+$("bSound").onclick = () => { soundOn = !soundOn; store("sound", soundOn); $("bSound").textContent = "Sound: " + (soundOn ? "on" : "off"); if (soundOn) beep(880, 0.1); };
+$("bSound").textContent = "Sound: " + (soundOn ? "on" : "off");
+$("bSendSet").onclick = sendSettings;
+$("bExOn").onclick = () => send("exhibit on");
+$("bExOff").onclick = () => send("exhibit off");
+$("bGo").onclick = () => send("go");
+$("bStop").onclick = () => send("stop");
+$("bEstop").onclick = () => send("estop");
+$("bResetToday").onclick = () => { store("today", { date: todayKey(), sessions: 0, best: 0 }); renderToday(); };
+document.querySelectorAll("[data-cmd]").forEach((b) => (b.onclick = () => send(b.dataset.cmd)));
+$("cmdForm").onsubmit = (e) => { e.preventDefault(); const c = $("cmdInput").value.trim(); if (c) send(c); $("cmdInput").value = ""; };
+
+function toggleFullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {});
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT") return;
+  if (e.key === "o" || e.key === "O") toggleOp();
+  else if (e.key === "f" || e.key === "F") toggleFullscreen();
+  else if (link.kind === "demo") {
+    if (e.key === " ") { e.preventDefault(); demo.press(); }
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); demo.keys[e.key] = true; }
+  }
+});
+document.addEventListener("keyup", (e) => { demo.keys[e.key] = false; });
+
+// Reconnect by itself: a port this page was allowed before (page reload, or
+// the Teensy re-appearing after a reset / re-flash) opens with no click.
+if ("serial" in navigator) {
+  navigator.serial.addEventListener("connect", (e) => { if (link.kind === "none" && !manualDisconnect) openPort(e.target); });
+  navigator.serial.addEventListener("disconnect", (e) => { if (link.port === e.target) markDisconnected("Teensy unplugged"); });
+  navigator.serial.getPorts().then((ports) => {
+    const p = ports.find((q) => (q.getInfo().usbVendorId || 0) === TEENSY_VID) || ports[0];
+    if (p && link.kind === "none") openPort(p);
+  });
+} else {
+  $("serialHint").innerHTML = '<span class="warnbox">This browser has no Web Serial. Open this page in Chrome or Edge.</span>';
+}
+
+renderToday();
+requestAnimationFrame(render);
+</script>
+</body>
+</html>

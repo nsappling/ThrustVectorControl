@@ -299,15 +299,15 @@
   <section>
     <h3>Exhibit settings (sent on connect, saved in this browser)</h3>
     <div class="grid4">
-      <label>exthr (%)<input id="sThr" type="number" min="1" max="60" step="1" placeholder="required"></label>
-      <label>exman (s)<input id="sMan" type="number" min="5" max="120" step="1" value="20"></label>
-      <label>exauto (s)<input id="sAuto" type="number" min="3" max="60" step="1" value="10"></label>
-      <label>exidle (s)<input id="sIdle" type="number" min="0" max="600" step="5" value="60"></label>
+      <label>exthr: throttle (%)<input id="sThr" type="number" min="1" max="60" step="1" placeholder="required"></label>
+      <label>exman: max visitor (s)<input id="sMan" type="number" min="10" max="300" step="5" value="60"></label>
+      <label>exauto: computer (s)<input id="sAuto" type="number" min="3" max="60" step="1" value="10"></label>
     </div>
     <div class="btns" style="margin-top:8px">
       <button class="btn" id="bSendSet">Send settings</button>
     </div>
-    <p class="hint">exthr = the throttle that actually holds the rocket up (found by testing; capped at MAX_THROTTLE in the sketch). No default on purpose.</p>
+    <p class="hint">exthr = the throttle that actually holds the rocket up (found by testing; capped at MAX_THROTTLE in the sketch). No default on purpose.
+      exman = the longest a visitor can fly before the computer takes over anyway (they normally press the button sooner).</p>
   </section>
 
   <section>
@@ -363,15 +363,13 @@ const TEENSY_VID = 0x16C0;   // PJRC USB vendor ID (port picker filter)
 
 // What the visitor sees in each state. {big} / {left} filled in by render().
 const VIEW = {
-  NOLINK:    { color: "#5b6472", mode: "Paused",            sub: "Please ask a team member for help." },
-  OFF:       { color: "#5b6472", mode: "Paused",            sub: "Please ask a team member for help." },
-  SLEEP:     { color: "#3b82f6", mode: "Ready to fly",      sub: "Press the joystick button to start your flight.", pulse: true },
-  SPINUP:    { color: "#f5a623", mode: "Getting ready",     sub: "The fan is spinning up and the computer is standing the rocket up. Hands off the stick for now." },
-  COUNTDOWN: { color: "#facc15", mode: "Get ready",         sub: "Grab the joystick. You take over in..." },
-  MANUAL:    { color: "#2ecc71", mode: "Your turn!",        sub: "Push the stick to tilt the fan. Keep the rocket in the green zone." },
-  AUTO:      { color: "#a78bfa", mode: "Computer's turn",   sub: "Hands off! Watch the computer catch it. It corrects the fan 200 times a second." },
-  RESULT:    { color: "#facc15", mode: "How did you do?",   sub: "" },
-  ATTRACT:   { color: "#3b82f6", mode: "Press to fly!",     sub: "The computer is balancing the rocket. Press the joystick button to take over.", pulse: true },
+  NOLINK:  { color: "#5b6472", mode: "Paused",          sub: "Please ask a team member for help." },
+  OFF:     { color: "#5b6472", mode: "Paused",          sub: "Please ask a team member for help." },
+  SLEEP:   { color: "#3b82f6", mode: "Ready to fly",    sub: "Press the joystick button to start the fan.", pulse: true },
+  SPINUP:  { color: "#f5a623", mode: "Fan starting",    sub: "When the bar is full, the joystick is yours. Your job: stand the rocket up!" },
+  MANUAL:  { color: "#2ecc71", mode: "You're flying!",  sub: "Tilt the fan with the stick. Keep the rocket in the green zone. Press the button to let the computer take over." },
+  AUTO:    { color: "#a78bfa", mode: "Computer's turn", sub: "Hands off! Watch the computer catch it. It corrects the fan 200 times a second." },
+  LANDING: { color: "#facc15", mode: "How did you do?", sub: "" },
 };
 
 // ============================================================
@@ -419,8 +417,7 @@ function beep(freq, dur, vol = 0.15) {
 let T = null;              // latest telemetry
 let lastTeleAt = 0;        // performance.now() of the latest @S
 let prevState = null;
-let lastCountSec = null;
-let resultShown = null;    // {you, cpu} for the current RESULT screen
+let resultShown = null;    // {you, cpu, ...} shown while LANDING
 
 function parseTelemetry(line) {
   const f = line.split(",");
@@ -450,17 +447,17 @@ function handleLine(line) {
 }
 
 function onTransition(from, to) {
-  if (to === "COUNTDOWN") lastCountSec = null;
   if (to === "MANUAL") beep(990, 0.45, 0.2);
   if (to === "AUTO") { beep(660, 0.15); setTimeout(() => beep(440, 0.3), 170); }
-  if (to === "RESULT" && T) {
+  // Score: the session's counters are final once AUTO has ended
+  if (to === "LANDING" && from === "AUTO" && T) {
     const you = T.manMs > 0 ? T.upMs / T.manMs : 0;
     const cpu = T.autoMs > 0 ? T.autoUpMs / T.autoMs : 0;
     resultShown = { you, cpu, upS: T.upMs / 1000, manS: T.manMs / 1000 };
     recordScore(you);
     beep(523, 0.15); setTimeout(() => beep(659, 0.15), 160); setTimeout(() => beep(784, 0.35), 320);
   }
-  if (to !== "RESULT") resultShown = null;
+  if (to !== "LANDING") resultShown = null;
 }
 
 // ---- today's stats (this browser only) ----
@@ -527,25 +524,22 @@ function render() {
   const secs = fresh ? Math.ceil(T.left / 1000) : 0;
   if (state === "SPINUP") {
     bar = T.edfTarget > 0 ? T.edf / T.edfTarget : 0;
-    live = Math.abs(T.tilt) < UPRIGHT_DEG ? "Standing up..." : "Lifting off the arm...";
-  }
-  if (state === "COUNTDOWN") {
-    big = String(Math.max(secs, 1));
-    if (secs !== lastCountSec && secs > 0) { lastCountSec = secs; beep(660, 0.12); }
+    live = "Hands on the joystick...";
   }
   if (state === "MANUAL") {
-    big = String(secs);
-    bar = T.manMs > 0 ? T.left / T.manMs : 0;
+    big = `${Math.floor(T.manMs / 1000)} s`;            // how long they've been flying
     const inZone = Math.abs(T.tilt) < UPRIGHT_DEG;
     live = `Upright: <b>${(T.upMs / 1000).toFixed(1)} s</b>` + (inZone ? "" : "  &mdash; bring it back!");
+    if (T.left > 0 && T.left < 10000) live += `<br>Computer takes over in ${secs} s`;
   }
   if (state === "AUTO") {
     big = String(secs);
     bar = T.autoMs > 0 ? T.left / T.autoMs : 0;
   }
-  if (state === "RESULT" && resultShown) {
-    sub = `You kept it upright ${resultShown.upS.toFixed(1)} of ${resultShown.manS.toFixed(0)} seconds.`;
-    big = "";
+  if (state === "LANDING") {
+    sub = resultShown
+      ? `You kept it upright ${resultShown.upS.toFixed(1)} of ${resultShown.manS.toFixed(1)} seconds. The fan is landing it now.`
+      : "The fan is landing the rocket.";
   }
   setText("big", big);
   setText("sub", sub);
@@ -554,7 +548,7 @@ function render() {
   if ($("live").innerHTML !== live) $("live").innerHTML = live;
 
   // Result card
-  const showResult = state === "RESULT" && resultShown;
+  const showResult = state === "LANDING" && resultShown;
   $("result").classList.toggle("show", !!showResult);
   if (showResult) {
     const you = Math.round(resultShown.you * 100), cpu = Math.round(resultShown.cpu * 100);
@@ -698,23 +692,23 @@ function onLinkUp() {
 
 // ---- settings fields ----
 function readSettings() {
-  return { thr: parseFloat($("sThr").value) || 0, man: parseFloat($("sMan").value) || 20,
-           auto: parseFloat($("sAuto").value) || 10, idle: parseFloat($("sIdle").value) };
+  return { thr: parseFloat($("sThr").value) || 0, man: parseFloat($("sMan").value) || 60,
+           auto: parseFloat($("sAuto").value) || 10 };
 }
 function sendSettings() {
   const s = readSettings();
-  store("settings", s);
+  store("settings2", s);
   if (s.thr > 0) send("exthr " + s.thr); else log("exthr not set", "err");
   send("exman " + s.man);
   send("exauto " + s.auto);
-  if (!isNaN(s.idle)) send("exidle " + s.idle);
 }
 (function loadSettings() {
-  const s = recall("settings", null);
-  if (!s) return;
+  // "settings2" since exman became the visitor's MAX time; from the older
+  // "settings" only the throttle carries over.
+  const s = recall("settings2", null) || { thr: (recall("settings", null) || {}).thr };
   if (s.thr > 0) $("sThr").value = s.thr;
-  $("sMan").value = s.man; $("sAuto").value = s.auto;
-  if (!isNaN(s.idle) && s.idle !== null) $("sIdle").value = s.idle;
+  if (s.man) $("sMan").value = s.man;
+  if (s.auto) $("sAuto").value = s.auto;
 })();
 
 // ============================================================
@@ -725,19 +719,21 @@ function sendSettings() {
 
 const demo = {
   timer: null, t: 0,
-  th: -ARM_DEG, w: 0, fanAct: 0, fan: 0, edf: 0, target: 0, armed: true, pid: false, integ: 0,
-  state: "OFF", stateT: 0, up: 0, autoUp: 0, thr: 40, man: 20, auto: 10, idle: 60, stick: 0, keys: {},
-  dur(s) { return { COUNTDOWN: 3, MANUAL: this.man, AUTO: this.auto, RESULT: 6, ATTRACT: this.idle }[s] || 0; },
+  th: -ARM_DEG, w: 0, fanAct: 0, fan: 0, edf: 0, target: 0, armed: true, pid: false,
+  state: "OFF", stateT: 0, up: 0, manT: 0, autoUp: 0, thr: 40, man: 60, auto: 10, stick: 0, keys: {},
+  dur(s) { return { MANUAL: this.man, AUTO: this.auto }[s] || 0; },
   enter(s, why) {
     this.state = s; this.stateT = this.t;
     handleLine(`EXHIBIT: ${s}${why ? " (" + why + ")" : ""}`);
-    if (s === "OFF" || s === "SLEEP") this.target = 0;
-    if (s === "SPINUP") { this.pid = true; this.target = this.thr; }
-    if (s === "COUNTDOWN") { this.up = 0; this.autoUp = 0; this.pid = true; }
+    if (s === "OFF" || s === "SLEEP" || s === "LANDING") this.target = 0;
+    if (s === "SPINUP") { this.pid = false; this.target = this.thr; this.up = this.manT = this.autoUp = 0; }
     if (s === "MANUAL") this.pid = false;
     if (s === "AUTO") this.pid = true;
   },
-  press() { if (this.state === "SLEEP" || this.state === "ATTRACT") this.enter("SPINUP", "button"); },
+  press() {
+    if (this.state === "SLEEP") this.enter("SPINUP", "button");
+    else if (this.state === "MANUAL" && this.t - this.stateT >= 1) this.enter("AUTO", "button");
+  },
   command(c) {
     const [w, a] = c.trim().toLowerCase().split(/\s+/);
     const v = parseFloat(a);
@@ -749,21 +745,20 @@ const demo = {
     else if (w === "exthr" && v > 0) { this.thr = v; if (this.running()) this.target = v; }
     else if (w === "exman" && v > 0) this.man = v;
     else if (w === "exauto" && v > 0) this.auto = v;
-    else if (w === "exidle" && v >= 0) this.idle = v;
     else if (["tele", "quiet", "exhibit", "status", "help", "set"].includes(w)) {}
     else handleLine("(demo) '" + c + "' ignored");
   },
-  running() { return ["SPINUP", "COUNTDOWN", "MANUAL", "AUTO", "RESULT", "ATTRACT"].includes(this.state); },
+  running() { return ["SPINUP", "MANUAL", "AUTO"].includes(this.state); },
   step(dt) {
     this.t += dt;
     const D = Math.PI / 180;
     // throttle ramp, 4 %/s like the sketch
     this.edf += Math.sign(this.target - this.edf) * Math.min(Math.abs(this.target - this.edf), 4 * dt);
-    // controller / joystick
+    // controller / joystick (the stick only works in MANUAL, like the sketch)
     const kL = this.keys;
     const want = (kL.ArrowRight ? 1 : 0) - (kL.ArrowLeft ? 1 : 0);
     this.stick += (want - this.stick) * Math.min(1, dt * 6);
-    if (this.pid) { this.fan = Math.max(-90, Math.min(90, -2 * this.th - 0.2 * this.w)); }
+    if (this.pid) this.fan = Math.max(-90, Math.min(90, -2 * this.th - 0.2 * this.w));
     else this.fan = this.state === "MANUAL" ? this.stick * 45 : 0;
     // toy pendulum
     this.fanAct += (this.fan - this.fanAct) * Math.min(1, dt / 0.03);
@@ -779,24 +774,21 @@ const demo = {
     if (this.running() && this.target === 0) { this.enter("SLEEP", "EDF stopped"); return; }
     switch (this.state) {
       case "SLEEP": if (this.edf <= 0) this.pid = false; break;
-      case "SPINUP":
-        if (this.edf < this.target) this.stateT = this.t;
-        else if (Math.abs(this.th) < 15) this.enter("COUNTDOWN");
-        else if (inS > 10) this.enter("SLEEP", "never got upright");
+      case "SPINUP": if (this.edf >= this.target) this.enter("MANUAL"); break;
+      case "MANUAL":
+        this.manT += dt; if (upright) this.up += dt;
+        if (inS >= this.man) this.enter("AUTO", "visitor time limit");
         break;
-      case "COUNTDOWN": if (inS >= 3) this.enter("MANUAL"); break;
-      case "MANUAL": if (upright) this.up += dt; if (inS >= this.man) this.enter("AUTO"); break;
-      case "AUTO": if (upright) this.autoUp += dt; if (inS >= this.auto) this.enter("RESULT"); break;
-      case "RESULT": if (inS >= 6) this.enter(this.idle > 0 ? "ATTRACT" : "SLEEP"); break;
-      case "ATTRACT": if (inS >= this.idle) this.enter("SLEEP", "idle"); break;
+      case "AUTO": if (upright) this.autoUp += dt; if (inS >= this.auto) this.enter("LANDING"); break;
+      case "LANDING": if (this.edf <= 0) this.enter("SLEEP"); break;
     }
   },
   tele() {
     const left = Math.max(0, this.dur(this.state) - (this.t - this.stateT)) * 1000;
     handleLine(["@S", Math.round(this.t * 1000), this.state, Math.round(left), this.th.toFixed(2), this.w.toFixed(1),
       this.fan.toFixed(1), this.edf.toFixed(1), this.target.toFixed(1), +this.pid, +this.armed, 1, 1, +(this.th < -ARM_DEG + 1),
-      Math.round(this.up * 1000), Math.round(this.autoUp * 1000), this.man * 1000, this.auto * 1000, this.thr.toFixed(1),
-      (this.stick * 45).toFixed(1)].join(","));
+      Math.round(this.up * 1000), Math.round(this.autoUp * 1000), Math.round(this.manT * 1000), this.auto * 1000, this.thr.toFixed(1),
+      (this.state === "MANUAL" ? this.stick * 45 : 0).toFixed(1)].join(","));
   },
 };
 
@@ -805,7 +797,7 @@ function startDemo() {
   link.kind = "demo";
   const s = readSettings();
   if (s.thr > 0) demo.thr = s.thr;
-  demo.man = s.man; demo.auto = s.auto; if (!isNaN(s.idle)) demo.idle = s.idle;
+  demo.man = s.man; demo.auto = s.auto;
   demo.th = -ARM_DEG; demo.w = 0; demo.edf = 0; demo.target = 0; demo.armed = true;
   demo.enter("SLEEP", "demo");
   let acc = 0, last = performance.now();

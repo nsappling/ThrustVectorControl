@@ -7,7 +7,7 @@ Code that runs on the Raspberry Pi 5 (or any Linux/Mac laptop) connected to the 
 | `setup_pi.sh` | **One-time setup.** Installs pyserial, the Teensy loader, Teensy udev rules, serial-port permission, and arduino-cli with Teensy support. |
 | `flash.sh` | Compiles any sketch folder and uploads it to the Teensy: `bash ground/flash.sh firmware/tests/imu_test` |
 | `tvc_logger.py` | Console + logger. Prints the Teensy's status, saves CSV to `ground/logs/`, sends what you type. With `flight_computer` it also sends the safety heartbeat and sends `stop` when you quit. |
-| `exhibit/index.html` | **Science-center exhibit screen** for the team laptop: open in Chrome/Edge, it talks to the Teensy (`TVCPIDLiveTuning`, `exhibit on`) over Web Serial and shows visitors the countdown, their turn, the computer's turn and their score. See [exhibit/README.md](exhibit/README.md). |
+| `exhibit/index.html` | **Science-center exhibit screen** for the team laptop: open in Chrome/Edge, it talks to the Teensy (`TVCPIDLiveTuning`, `exhibit on`) over Web Serial and shows visitors the spin-up, their turn, the computer's turn and their score. See [exhibit/README.md](exhibit/README.md). |
 
 ## Quick start (on the Pi, from the repo folder)
 ```bash

@@ -306,7 +306,7 @@ fig.WindowKeyPressFcn = @(src, evt) keyDownCB(src, evt, dial_step_deg, fan_tilt_
 % hand control back.
 % =====================================================================
 
-kick_interval_s = 2.0;   % AUTO mode: bump the rocket every 2 s of sim time so there's always something to watch
+kick_interval_s = 10.0;   % AUTO mode: bump the rocket every 2 s of sim time so there's always something to watch
 next_kick_time = kick_interval_s;
 max_substeps = 200;      % cap per frame (= 0.1 s of sim time) so a slow frame can't stall the loop
 

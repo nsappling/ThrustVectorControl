@@ -1,5 +1,5 @@
 // imu.h -- GY-521 (MPU-6050) over raw I2C + complementary filter.
-// Ported from firmware/tvc_controller. See docs/icd/imu_i2c.md.
+// Ported from firmware/legacy_uno/tvc_controller. See docs/icd/imu_i2c.md.
 #pragma once
 #include <Arduino.h>
 

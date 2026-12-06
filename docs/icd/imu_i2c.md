@@ -33,6 +33,6 @@ Keep the I2C wires short (< 30 cm) and twist SDA and SCL each with a GND wire. R
 - Positive θ = nose tips toward +x, matching `tvc_params.m`. Set `IMU_SIGN` to match.
 
 ## Verification checklist
-- [ ] `firmware/tests/hardware_test` (or `flight_computer`) finds the device at 0x68
+- [ ] `firmware/legacy_uno/hardware_test` (or `flight_computer`) finds the device at 0x68
 - [ ] Angle sign matches the convention
 - [ ] Noise with the EDF running at the throttle cap: ______ ° RMS (feeds `accel_vib` in `tvc_params.m`)

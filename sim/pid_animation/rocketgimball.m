@@ -1,5 +1,5 @@
 %% rocketgimball.m
-% NOTE: firmware/tvc_controller/tvc_controller.ino does NOT match this
+% NOTE: firmware/legacy_uno/tvc_controller/tvc_controller.ino does NOT match this
 
 clear; clc; close all;
 

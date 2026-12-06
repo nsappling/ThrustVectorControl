@@ -64,7 +64,7 @@ All grounds are tied together: PSU −V, ESC, BusLinker, Teensy, and IMU. The Pi
 ## Key design decisions (and why)
 
 1. **The servo runs straight off 12 V.** The HTD-30H is rated 9–12.6 V, so no buck converter is needed. Keep the PSU at its factory 12.0 V; don't turn the adjustment pot up past 12.6 V.
-2. **The HTD-30H is a serial bus servo, not a PWM servo.** It takes position commands as packets (0–1000 = 0–240°) and can report its actual position, voltage, and temperature. So we can log the real gimbal angle, not just the commanded one. The old `firmware/tvc_controller` (PWM, Uno) **won't drive it**; use `firmware/flight_computer`.
+2. **The HTD-30H is a serial bus servo, not a PWM servo.** It takes position commands as packets (0–1000 = 0–240°) and can report its actual position, voltage, and temperature. So we can log the real gimbal angle, not just the commanded one. The old `firmware/legacy_uno/tvc_controller` (PWM, Uno) **won't drive it**; use `firmware/flight_computer`.
 3. **The Teensy 4.1 is 3.3 V only, and its pins are not 5 V tolerant.** The servo bus may idle at 5 V. We wire the Teensy ↔ BusLinker UART directly (it works on the bench), but the BusLinker's TX voltage into Teensy pin 7 must be measured; if it's ~5 V, add a 1 kΩ/2 kΩ divider (see [servo_bus](icd/servo_bus.md)). The IMU is powered from the Teensy's 3.3 V pin so its I2C pull-ups stay at 3.3 V.
 4. **The Teensy is powered from Pi USB.** The ESC's built-in 5 V BEC is **not used**. Its red wire is left disconnected, because the Teensy's VIN and USB 5 V are joined.
 5. **The EDF is throttle-capped in firmware** (`THROTTLE_MAX` in `config.h`) to stay under the 15 A fuse. Raise the cap only while watching an inline watt meter.

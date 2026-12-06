@@ -17,7 +17,7 @@ This is the single source of truth. `firmware/flight_computer/config.h` must mat
 **VIN is joined to USB 5 V on the board.** It may be used as a 5 V *output* (the exhibit LCD below), but never connect another 5 V *source* (such as the ESC's BEC) to VIN while USB is plugged in.
 
 ## Exhibit interface (joystick + LCD)
-Joystick (14/15/16) and Hall latch (3): used by `arduino software/TVCPIDLiveTuning`. LCD (5/6/9–12): wiring planned, code not added yet. `flight_computer` doesn't use these pins. Not yet in `tvc_harness.yml`.
+Joystick (14/15/16) and Hall latch (3): used by `firmware/TVCPIDLiveTuning`. LCD (5/6/9–12): wiring planned, code not added yet. `flight_computer` doesn't use these pins. Joystick and Hall latch are in `wiring/tvc_harness.yml` (rev C); the LCD is not.
 
 | Teensy pin | Direction | Connects to | Level |
 |---|---|---|---|

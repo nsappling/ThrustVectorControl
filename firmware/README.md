@@ -1,25 +1,39 @@
-# Firmware (flight computer)
+# Firmware
 
-Code that runs on the microcontroller. The target is a **Teensy 4.1**; early prototyping used an Arduino Uno / SparkFun RedBoard.
+Code that runs on the rocket's flight computer, a **Teensy 4.1** (Arduino IDE, Board: *Teensy 4.1*, USB Type: *Serial*).
 
-| Folder | Board | What it is |
-|---|---|---|
-| `flight_computer/` | Teensy 4.1 | **Main controller.** IMU → PID → HTD-30H bus servo, EDF throttle, safety states. Start here. |
-| `tests/usb_hello/` | Teensy 4.1 | Bring-up stage 1: blink + USB serial echo (proves flashing from the Pi works) |
-| `tests/imu_test/` | Teensy 4.1 | Bring-up stage 2: I2C scan, WHO_AM_I, raw IMU data, noise check, axis/sign check |
-| `tests/uart_loopback_test/` | Teensy 4.1 | Bring-up stage 3: servo serial port (Serial2, pins 7/8) with a TX→RX jumper |
-| `tests/servo_bus_test/` | Teensy 4.1 | Bring-up stage 5: first power-up of the servo through the BusLinker |
-| `tests/imu_servo_follow/` | Teensy 4.1 | Servo copies the IMU tilt one to one (checks IMU axis, sign and servo mapping; finds the servo center; no EDF) |
-| `tests/esc_test/` | Teensy 4.1 | Bring-up stage 7: spin the EDF from the Serial Monitor: ESC arming, throttle calibration, ramped and capped throttle steps |
-| `tests/hardware_test/` | Uno | IMU readout + PWM servo sweep (old hardware) |
-| `tests/RotationMappedToServoTest/` | Uno | IMU angle mapped to a PWM servo (old hardware) |
-| `tvc_controller/` | Uno | Earlier closed-loop controller for a **PWM** servo. Kept for reference; it can't drive the HTD-30H. |
+## The sketches that run the exhibit
 
-Arduino requires every sketch to be in a folder with the same name as its `.ino` file. To add a test, create `tests/my_test/my_test.ino`.
+| Sketch | What it is |
+|---|---|
+| **[`TVCPIDLiveTuning/`](TVCPIDLiveTuning/)** | **Current flight software.** IMU → angle estimate → PID → servo, EDF ramping, joystick, Hall-sensor zeroing on the arm, safety stops, live tuning over serial (`help`), and **exhibit mode** (`exhibit on`, section 10c) that pairs with the exhibit screen in [`../ground/exhibit/`](../ground/exhibit/). |
+| [`TVCExhibitJoystick/`](TVCExhibitJoystick/) | Variant of the above that drives a 16×2 LCD for visitor instructions instead of the laptop screen |
+| [`flight_computer/`](flight_computer/) | Modular version (separate `imu`, `servo_bus`, `esc`, `config.h` files) with a SAFE/ARMED/RUN/FAULT state machine. A cleaner reference architecture; **not** the version the exhibit runs. |
 
-**Bring-up order** (which sketch, which wiring, what "pass" looks like): [docs/bringup/README.md](../docs/bringup/README.md). From the Pi, flash any sketch with `bash ground/flash.sh <folder>`.
+## Bring-up and test sketches: [`tests/`](tests/)
 
-Compile from the command line (optional):
-```bash
-arduino-cli compile --fqbn teensy:avr:teensy41 firmware/flight_computer
-```
+Each one tests one piece of hardware at a time. The full order (wiring, sketch, pass criteria for each stage) is in [docs/bringup/](../docs/bringup/README.md).
+
+| Sketch | Tests |
+|---|---|
+| `usb_hello` | Stage 1: blink + USB serial (flashing works) |
+| `imu_test` | Stage 2: IMU found, data, noise, axis signs |
+| `uart_loopback_test` | Stage 3: servo serial port with a jumper |
+| `servo_bus_test`, `servo_bus_test_serial2` | Stage 5: first servo power-up through the BusLinker |
+| `ServoHiwonderKeyboardControlBringupTest` | Move the servo from the keyboard |
+| `imu_servo_follow` | Servo copies the IMU tilt (checks signs and servo center; no EDF) |
+| `ServoGyroIntegrationTestNoEDF` | IMU + servo together, fan off |
+| `esc_test`, `EDC10PercThrottleBringupTest`, `OnlyEDFRampingThrottleTest` | Stage 7: ESC arming, throttle calibration, ramped throttle |
+| `ServoEDFGyroIntegrationTestingWRamping` | First IMU + servo + EDF integration (what `TVCPIDLiveTuning` was built on) |
+| `hall_latch_test` | Hall-effect latch on pin 3 |
+
+## Old hardware: [`legacy_uno/`](legacy_uno/)
+
+Early sketches for an Arduino Uno and a PWM hobby servo, kept for the record. They can't drive the current HTD-30H bus servo. `tvc_controller` mirrors an **older** version of the simulation (different gains and units).
+
+## Notes
+
+- Arduino requires every sketch to be in a folder with the **same name as its `.ino` file**. New test: `tests/my_test/my_test.ino`.
+- If compiling for Teensy fails with *"This library only supports boards with an AVR…"*, remove the generic Servo library from `Documents/Arduino/libraries/`; the Teensy package has its own.
+- Pins: [`docs/pinout.md`](../docs/pinout.md). Wiring: [`docs/wiring/`](../docs/wiring/).
+- Command line (optional): `arduino-cli compile --fqbn teensy:avr:teensy41 firmware/TVCPIDLiveTuning`, or `bash ground/flash.sh firmware/TVCPIDLiveTuning` from a Pi.

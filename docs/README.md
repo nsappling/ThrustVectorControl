@@ -1,6 +1,6 @@
 # Docs
 
-Start with **[system_overview.md](system_overview.md)**: block diagram, power budget, key decisions, and open items.
+**New here?** Look at the [system diagram](media/system_diagram.svg) first, then read **[system_overview.md](system_overview.md)**: block diagram, power budget, key decisions, and open items.
 
 | Doc | What it answers |
 |---|---|
@@ -12,11 +12,13 @@ Start with **[system_overview.md](system_overview.md)**: block diagram, power bu
 | [icd/edf_esc.md](icd/edf_esc.md) | ESC ↔ EDF, throttle signal, throttle cap |
 | [icd/servo_bus.md](icd/servo_bus.md) | Teensy ↔ BusLinker ↔ HTD-30H, packet protocol |
 | [icd/imu_i2c.md](icd/imu_i2c.md) | GY-521 wiring and register setup |
-| [icd/usb_link.md](icd/usb_link.md) | Teensy ↔ Pi: telemetry format and commands |
+| [icd/usb_link.md](icd/usb_link.md) | Teensy ↔ Pi: telemetry format and commands (for `flight_computer`; the exhibit sketch's commands are in its own `help`) |
 | [bringup/](bringup/README.md) | **Step-by-step bring-up:** one stage per piece, each with its own wiring diagram, test sketch, and pass criteria |
 | [wiring/](wiring/) | Harness diagram: `tvc_harness.svg` / `.png`, with a BOM in `.bom.tsv` |
 | `datasheets/` | Local copies of the datasheets we rely on |
-| `sketches/` | Hand sketches |
+| [media/](media/) | Banner, system diagram, **QR code for the repo** (`qr_repo.png` / `.svg`, for the brochure), and the first hand sketch |
+| [team_workflow.md](team_workflow.md) | How the team works in this repo (pull/commit/push, SolidWorks and Arduino rules, fixing a git mess) |
+| [REORGANIZATION.md](REORGANIZATION.md) | **Where files moved** in the Dec 2026 reorganization (old path → new path) |
 
 ## Conventions
 - **One interface, one ICD.** Each ICD has a connection table (wire IDs like `P5` and `S1` also appear on the harness diagram), the electrical and protocol specs, and a verification checklist. Tick the checklist boxes as you test.

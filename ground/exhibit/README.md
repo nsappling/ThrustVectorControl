@@ -6,7 +6,7 @@
 
 ## Who does what
 
-| | Teensy (`arduino software/TVCPIDLiveTuning`, section 10c) | This page |
+| | Teensy (`firmware/TVCPIDLiveTuning`, section 10c) | This page |
 |---|---|---|
 | Start menu, "How it works" slides, graphs, results numbers | no | **yes** |
 | Starting a session | runs `go user` / `go auto` / `go both` | sends it when the visitor picks |

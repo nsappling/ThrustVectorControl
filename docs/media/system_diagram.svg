@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="600" viewBox="0 0 1240 600" font-family="'Segoe UI', Helvetica, Arial, sans-serif">
+  <style>
+    .card { fill:#ffffff; stroke:#33475b; stroke-width:1.6; }
+    .t { font-size:17px; font-weight:700; fill:#1d2b3a; }
+    .s { font-size:13px; fill:#5b6b7c; }
+    .p { font-size:12.5px; fill:#1d2b3a; }
+    .lbl { font-size:12px; font-weight:600; }
+    .sec { font-size:13px; font-weight:700; letter-spacing:1.5px; fill:#7a8a9b; }
+  </style>
+  <rect width="1240" height="600" rx="16" fill="#f6f8fb"/>
+
+  <text x="40" y="44" font-size="24" font-weight="700" fill="#1d2b3a">How the pieces connect</text>
+  <text x="40" y="70" class="s">Senses tilt → computes a correction 200×/s → tilts the fan. Signals in color, 12 V power in red.</text>
+
+  <text x="40" y="112" class="sec">SENSE &amp; INPUT</text>
+  <text x="470" y="112" class="sec">THINK</text>
+  <text x="820" y="112" class="sec">ACT</text>
+
+  <!-- ===== inputs ===== -->
+  <rect class="card" x="40" y="126" width="270" height="74" rx="10" fill="#fff8e1"/>
+  <text x="58" y="154" class="t">IMU · GY-521</text>
+  <text x="58" y="176" class="s">gyro + accelerometer: how far</text>
+  <text x="58" y="192" class="s">and how fast it's tipping</text>
+
+  <rect class="card" x="40" y="214" width="270" height="74" rx="10" fill="#fff8e1"/>
+  <text x="58" y="242" class="t">Joystick · KY-023</text>
+  <text x="58" y="264" class="s">visitor steers the fan, or</text>
+  <text x="58" y="280" class="s">picks a mode on the screen</text>
+
+  <rect class="card" x="40" y="302" width="270" height="74" rx="10" fill="#fff8e1"/>
+  <text x="58" y="330" class="t">Hall sensor · TLE4961</text>
+  <text x="58" y="352" class="s">confirms the rocket is resting</text>
+  <text x="58" y="368" class="s">on its arm before zeroing</text>
+
+  <rect class="card" x="40" y="404" width="270" height="88" rx="10" fill="#fdeef3"/>
+  <text x="58" y="432" class="t">Laptop · exhibit screen</text>
+  <text x="58" y="454" class="s">menu, live graph, results</text>
+  <text x="58" y="470" class="s">(Chrome, Web Serial) · or Pi 5</text>
+  <text x="58" y="486" class="s">for logging and tuning</text>
+
+  <!-- ===== brain ===== -->
+  <rect class="card" x="440" y="150" width="300" height="300" rx="14" fill="#e6f6ef" stroke-width="2"/>
+  <text x="590" y="184" class="t" text-anchor="middle" font-size="20">Teensy 4.1</text>
+  <text x="590" y="204" class="s" text-anchor="middle">flight computer · 600 MHz</text>
+  <text x="462" y="244" class="p">1. read IMU → tilt angle</text>
+  <text x="462" y="266" class="p">   (complementary filter)</text>
+  <text x="462" y="294" class="p">2. PID: fan tilt = kp·error</text>
+  <text x="462" y="314" class="p">   − kd·rate + ki·∫error</text>
+  <text x="462" y="342" class="p">3. command servo + fan speed</text>
+  <text x="462" y="374" class="p">safety: ramped stops, tilt trip,</text>
+  <text x="462" y="392" class="p">USB-loss stop, throttle cap</text>
+  <text x="590" y="432" class="s" text-anchor="middle">firmware/TVCPIDLiveTuning</text>
+
+  <!-- ===== outputs ===== -->
+  <rect class="card" x="820" y="150" width="170" height="74" rx="10" fill="#fff3e6"/>
+  <text x="838" y="178" class="t">BusLinker</text>
+  <text x="838" y="200" class="s">UART → servo bus</text>
+  <rect class="card" x="1030" y="150" width="170" height="74" rx="10" fill="#fff3e6"/>
+  <text x="1048" y="178" class="t">HTD-30H servo</text>
+  <text x="1048" y="200" class="s">tilts the fan side to side</text>
+
+  <rect class="card" x="820" y="300" width="170" height="74" rx="10" fill="#e8f1fb"/>
+  <text x="838" y="328" class="t">ESC · 50 A</text>
+  <text x="838" y="350" class="s">sets fan speed</text>
+  <rect class="card" x="1030" y="300" width="170" height="74" rx="10" fill="#e8f1fb"/>
+  <text x="1048" y="328" class="t">EDF · 64 mm fan</text>
+  <text x="1048" y="350" class="s">makes the thrust</text>
+
+  <rect class="card" x="820" y="452" width="380" height="96" rx="10" fill="#f3f4f6"/>
+  <text x="838" y="480" class="t">12 V power supply · 600 W</text>
+  <text x="838" y="502" class="s">wall power, no batteries. 15 A fuse → fan,</text>
+  <text x="838" y="518" class="s">5 A fuse → servo. Throttle capped in firmware.</text>
+  <text x="838" y="536" class="s">Teensy + sensors run on USB 5 V.</text>
+
+  <!-- ===== wires ===== -->
+  <g fill="none" stroke-width="4" stroke-linecap="round">
+    <path d="M310 163 H380 V230 H440" stroke="#2e9e4f"/>
+    <path d="M310 251 H400 V275 H440" stroke="#8e44ad"/>
+    <path d="M310 339 H400 V320 H440" stroke="#16a085"/>
+    <path d="M310 448 H390 V410 H440" stroke="#7f8c8d"/>
+    <path d="M740 187 H820" stroke="#1f78d1"/>
+    <path d="M990 187 H1030" stroke="#f39c12"/>
+    <path d="M740 337 H820" stroke="#0e7c86"/>
+    <path d="M990 337 H1030" stroke="#4a5562" stroke-width="6"/>
+  </g>
+  <g fill="none" stroke="#d63b3b" stroke-width="4" stroke-dasharray="2 0">
+    <path d="M905 452 V374"/>
+    <path d="M1200 500 H1222 V136 H905 V150"/>
+  </g>
+
+  <!-- wire labels -->
+  <g class="lbl">
+    <text x="352" y="156" fill="#2e9e4f">I2C · 18/19</text>
+    <text x="330" y="244" fill="#8e44ad">analog 15 · btn 16</text>
+    <text x="336" y="332" fill="#16a085">pin 3</text>
+    <text x="318" y="470" fill="#7f8c8d">USB serial</text>
+    <text x="748" y="178" fill="#1f78d1">UART 7/8</text>
+    <text x="748" y="328" fill="#0e7c86">PWM 2</text>
+    <text x="916" y="420" fill="#d63b3b">12 V</text>
+    <text x="1160" y="130" fill="#d63b3b">12 V</text>
+  </g>
+
+</svg>

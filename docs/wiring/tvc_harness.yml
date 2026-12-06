@@ -1,4 +1,4 @@
-# TVC demonstrator wiring harness (preliminary, rev B: as built, no level shifter, IMU INT not used)
+# TVC demonstrator wiring harness (rev C: as built + exhibit joystick and Hall latch, pins from firmware/TVCPIDLiveTuning)
 #
 # Source for tvc_harness.svg / .png / .bom.tsv. Edit THIS file, then regenerate:
 #   pip install wireviz   (also needs Graphviz: brew/apt install graphviz)
@@ -41,14 +41,22 @@ connectors:
   TEENSY:
     type: Teensy 4.1
     subtype: 3.3V logic, NOT 5V tolerant
-    pinlabels: ['7 RX2', '8 TX2', '2 ESC', '18 SDA', '19 SCL', 3V3, GND, USB]
+    pinlabels: ['7 RX2', '8 TX2', '2 ESC', '18 SDA', '19 SCL', 3V3, GND, USB, '15 A1', '16', '3', VIN 5V]
   IMU:
     type: GY-521 (MPU-6050)
     subtype: I2C addr 0x68
     pinlabels: [VCC, GND, SCL, SDA, INT (NC), AD0 (NC)]
+  JOYSTICK:
+    type: KY-023 joystick (exhibit)
+    subtype: VRx not used; '+5V' pin fed from 3.3 V
+    pinlabels: [GND, '+5V', VRx (NC), VRy, SW]
+  HALL:
+    type: Infineon TLE4961-3L Hall latch
+    subtype: LOW = rocket on the right arm
+    pinlabels: [red VCC, black GND, white OUT]
   PI:
-    type: Raspberry Pi 5
-    subtype: own 5V 5A USB-C supply
+    type: Raspberry Pi 5 / exhibit laptop
+    subtype: USB to Teensy (exhibit page runs in Chrome)
     pinlabels: [USB-A]
 
 cables:
@@ -118,6 +126,20 @@ cables:
     wirecount: 4
     colors: [RD, BK, YE, GN]
     wirelabels: [I1, I2, I3, I4]
+  JOY:
+    category: bundle
+    gauge: 26 AWG
+    wirecount: 4
+    colors: [BK, RD, VT, BU]
+    wirelabels: [J1 GND, J2 3V3, J3 VRy to A1, J4 SW to 16]
+    notes: Joystick +5V pin MUST go to 3.3V (Teensy analog max 3.3 V). SW uses the internal pull-up.
+  HALL_W:
+    category: bundle
+    gauge: 26 AWG
+    wirecount: 3
+    colors: [RD, BK, WH]
+    wirelabels: [H1 5V, H2 GND, H3 OUT to 3]
+    notes: OUT uses the Teensy internal pull-up to 3.3 V. Never pull it up to 5 V.
   USB:
     type: USB-A to micro-USB data cable
     wirecount: 1
@@ -170,3 +192,9 @@ connections:
   - - TEENSY: [8]
     - USB: [1]
     - PI: [1]
+  - - JOYSTICK: [1, 2, 4, 5]
+    - JOY: [1, 2, 3, 4]
+    - TEENSY: [7, 6, 9, 10]
+  - - HALL: [1, 2, 3]
+    - HALL_W: [1, 2, 3]
+    - TEENSY: [12, 7, 11]

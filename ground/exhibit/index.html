@@ -971,8 +971,12 @@ function record(t) {
   if (!session.mode) newSession(t.mode);           // page opened mid-session
   if (t.state === "LANDING" && !session.samples.length) return;
   if (session.t0 === null) session.t0 = t.ms;
-  const s = { t: (t.ms - session.t0) / 1000, tilt: t.tilt, goal: t.ref, who: t.state };
   const last = session.samples[session.samples.length - 1];
+  // In LANDING the sketch slides its goal over to a guard (so the rocket
+  // can't stay balanced when the fan stops). That isn't the flight's goal,
+  // so the graph keeps showing the last flight goal there.
+  const goal = t.state === "LANDING" && last ? last.goal : t.ref;
+  const s = { t: (t.ms - session.t0) / 1000, tilt: t.tilt, goal, who: t.state };
   if (last && s.t <= last.t) return;               // repeated line
   session.samples.push(s);
   if (session.samples.length > 8000) session.samples.shift();   // ~6 min at 20 Hz
@@ -1618,14 +1622,18 @@ $("sFlip").onchange = () => store("flipMenu", $("sFlip").checked);
 const demo = {
   timer: null, t: 0,
   th: -ARM_DEG, w: 0, fanAct: 0, fan: 0, edf: 0, target: 0, armed: true, pid: false,
-  state: "OFF", stateT: 0, mode: "USER", btn: 0, up: 0, manT: 0, autoUp: 0,
+  state: "OFF", stateT: 0, mode: "USER", btn: 0, up: 0, manT: 0, autoUp: 0, ref: 0, landTo: 0,
   thr: 40, man: 60, auto: 10, comp: 15, stick: 0, keys: {},
   dur(s) { return s === "MANUAL" ? (this.mode === "BOTH" ? this.comp : this.man) : s === "AUTO" ? (this.mode === "BOTH" ? this.comp : this.auto) : 0; },
   enter(s, why) {
     this.state = s; this.stateT = this.t;
     handleLine(`EXHIBIT: ${s}${why ? " (" + why + ")" : ""}`);
     if (s === "OFF" || s === "SLEEP" || s === "LANDING") this.target = 0;
-    if (s === "LANDING") this.pid = true;            // the computer lands it
+    if (s === "LANDING") {                           // the computer lands it, leaning onto a guard
+      this.pid = true;
+      this.landTo = this.th > 10 ? 35 : -35;
+      this.ref = this.landTo < 0 ? Math.max(this.th, this.landTo) : Math.min(this.th, this.landTo);
+    } else this.ref = 0;
     if (s === "SPINUP") { this.pid = false; this.target = this.thr; this.up = this.manT = this.autoUp = 0; }
     if (s === "MANUAL") this.pid = false;
     if (s === "AUTO") this.pid = true;
@@ -1667,7 +1675,8 @@ const demo = {
     const kL = this.keys;
     const want = (kL.ArrowRight ? 1 : 0) - (kL.ArrowLeft ? 1 : 0);
     this.stick += (want - this.stick) * Math.min(1, dt * 6);
-    if (this.pid) this.fan = Math.max(-90, Math.min(90, -2 * this.th - 0.2 * this.w));
+    if (this.state === "LANDING") this.ref += Math.sign(this.landTo - this.ref) * Math.min(Math.abs(this.landTo - this.ref), 30 * dt);
+    if (this.pid) this.fan = Math.max(-90, Math.min(90, -2 * (this.th - this.ref) - 0.2 * this.w));
     else this.fan = this.state === "MANUAL" ? this.stick * 45 : 0;
     // toy pendulum
     this.fanAct += (this.fan - this.fanAct) * Math.min(1, dt / 0.03);
@@ -1697,7 +1706,7 @@ const demo = {
     handleLine(["@S", Math.round(this.t * 1000), this.state, Math.round(left), this.th.toFixed(2), this.w.toFixed(1),
       this.fan.toFixed(1), this.edf.toFixed(1), this.target.toFixed(1), +this.pid, +this.armed, 1, 1, +(this.th < -ARM_DEG + 1),
       Math.round(this.up * 1000), Math.round(this.autoUp * 1000), Math.round(this.manT * 1000), Math.round(this.dur("AUTO") * 1000), this.thr.toFixed(1),
-      (this.stick * 90).toFixed(1), this.mode, this.btn, "0.0", this.stick.toFixed(2)].join(","));
+      (this.stick * 90).toFixed(1), this.mode, this.btn, this.ref.toFixed(1), this.stick.toFixed(2)].join(","));
   },
 };
 

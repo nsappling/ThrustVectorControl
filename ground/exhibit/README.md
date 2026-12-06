@@ -35,7 +35,7 @@ If the Teensy refuses a start (not zeroed, IMU fault, still landing), the reason
 | `SPINUP` | ramps to `exthr` (4 %/s), held **centered** | nobody: the rocket stays on its guard | "Fan starting" + progress bar |
 | `MANUAL` | on | **visitor (joystick)** | "You're flying!", time (or countdown in VS), live graph |
 | `AUTO` | on | computer (PID, aiming for `ref`, normally 0) | "Computer's turn", countdown, live graph |
-| `LANDING` | ramps down by itself | computer (PID on, in every mode) | results |
+| `LANDING` | ramps down by itself | computer (PID on, in every mode): it leans the rocket over onto the right arm (or the left guard if it's already well over that side) so it can't stay balanced when the fan stops | results |
 
 ## Results screen
 
@@ -86,7 +86,7 @@ Sent on connect: `tele on`, `quiet`, `exthr`, `exman`, `exauto`, `excomp`, then 
 @S,ms,state,left_ms,tilt,rate,fan_cmd,edf_pct,edf_target,pid,armed,zeroed,imu,hall,visitor_up_ms,computer_up_ms,visitor_ms,auto_ms,exthr,joy_deg,mode,btn,ref,joy
 ```
 
-`state` is one of `OFF SLEEP SPINUP MANUAL AUTO LANDING`; `mode` is `USER AUTO BOTH`. `left_ms` is the time left in `MANUAL` (until its limit) or `AUTO`, else 0. `visitor_ms` is how long the visitor has been in `MANUAL`; `auto_ms` is the length of the computer's turn in the current mode. `btn` counts joystick button presses since boot (the page acts when it goes up, so a press between two lines isn't lost). `ref` is the goal tilt the PID aims for. `joy` is the stick, −1 to 1. **New fields go at the end**: the page treats a line with fewer than 24 fields as an older sketch and asks for a re-upload. Every other line is human text and goes to the console. State changes also print as `EXHIBIT: <STATE> (why)`, so the Arduino Serial Monitor shows them too.
+`state` is one of `OFF SLEEP SPINUP MANUAL AUTO LANDING`; `mode` is `USER AUTO BOTH`. `left_ms` is the time left in `MANUAL` (until its limit) or `AUTO`, else 0. `visitor_ms` is how long the visitor has been in `MANUAL`; `auto_ms` is the length of the computer's turn in the current mode. `btn` counts joystick button presses since boot (the page acts when it goes up, so a press between two lines isn't lost). `ref` is the goal tilt the PID aims for (in `LANDING` it slides out to ±35° to put the rocket on a guard; the page's graph keeps the flight's goal there). `joy` is the stick, −1 to 1. **New fields go at the end**: the page treats a line with fewer than 24 fields as an older sketch and asks for a re-upload. Every other line is human text and goes to the console. State changes also print as `EXHIBIT: <STATE> (why)`, so the Arduino Serial Monitor shows them too.
 
 The page asserts DTR when it opens the port. The sketch treats "no DTR" (`!Serial`) as "USB lost" and ramps the EDF down.
 

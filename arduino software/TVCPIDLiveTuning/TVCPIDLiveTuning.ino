@@ -49,6 +49,10 @@
  *     from then on the Teensy runs the session (fan spin-up, the visitor's
  *     and/or the computer's turn, ramped landing) and the page only SHOWS
  *     it (from "@S" telemetry lines, "tele on"). Section 10c.
+ *     LANDING: the computer leans the rocket over onto a guard (the right
+ *     arm, unless it's already well over on the left side) while the fan
+ *     ramps down, so it can't end up stuck balanced upright when the fan
+ *     stops (the wires can hold it there).
  *
  * NOT TESTED ON HARDWARE YET. Compiled for Teensy 4.1 only.
  *
@@ -267,12 +271,14 @@ const uint32_t TUNE_MAGIC    = 0x54564333;   // "TVC3"
 const uint32_t TUNE_MAGIC_V1 = 0x54564331;
 const uint32_t TUNE_MAGIC_V2 = 0x54564332;
 
-// Starting values. Deliberately gentle: tune up from here.
+// Starting values: the gains the team tuned on the rig (Dec 6).
 // (The MATLAB sim's estimate is roughly kp 5, kd 0.6 at much higher thrust
 // than we're running. It's built on ESTIMATED mass/inertia/thrust.)
+// NOTE: settings saved with "save" load at boot INSTEAD of these. After
+// uploading new defaults, type "defaults" then "save" to use them.
 const Tune TUNE_DEFAULTS = {
   TUNE_MAGIC,
-  8.0f, 0.0f, 0.60f,   // kp, ki, kd
+  7.0f, 1.0f, 0.60f,   // kp, ki, kd
   90.0f,               // limit deg: full LIMIT_MAX_DEG (old proven value was 24)
   45.0f,               // trip deg
   0,                   // trim
@@ -850,6 +856,20 @@ void updateJoystick() {
 const unsigned long EX_MIN_MANUAL_MS = 1000;  // button ignored this long into MANUAL
 const float EX_UPRIGHT_DEG = 10.0f;   // counts as upright for the score
 
+// LANDING lean: while the fan ramps down, the PID's goal slides from where
+// the rocket is to this far over, at EX_LAND_LEAN_DPS, so the rocket is
+// steered onto a guard instead of being held upright (where the wires can
+// keep it balanced after the fan stops). The goal is a bit PAST the guard
+// (guards are at about -30 / +30) so the fan presses it onto the guard.
+// Keep it under the trip angle ('trip', default 45) or the EDF cuts out early.
+const float EX_LAND_LEAN_DEG = 35.0f;   // how far over to aim [deg]
+const float EX_LAND_LEAN_DPS = 30.0f;   // how fast the goal slides over [deg/s]
+const float EX_LAND_LEFT_DEG = 10.0f;   // already past this on the LEFT (+) side:
+                                        // land on the left guard instead of
+                                        // dragging it all the way across
+float exLandTarget = 0.0f;       // where LANDING is aiming [deg]
+float exRefBeforeLand = 0.0f;    // 'ref' to put back after LANDING
+
 unsigned long exStateMs = 0;     // millis() when the current state started
 unsigned long exUpMs = 0;        // visitor's upright time this session [ms]
 unsigned long exManMs = 0;       // visitor's time in MANUAL this session [ms]
@@ -878,6 +898,9 @@ unsigned long exDurationMs(ExState s) {
 // Switch state and do the one-time action for the new state.
 // Prints "EXHIBIT: <STATE>" (and why) so the Serial Monitor shows it too.
 void exEnter(ExState s, const char *why) {
+  // Leaving LANDING (fan stopped, stop, e-stop, USB lost ...): put the
+  // normal setpoint back.
+  if (exState == EX_LANDING && s != EX_LANDING) refDeg = exRefBeforeLand;
   exState = s;
   exStateMs = millis();
   Serial.print("EXHIBIT: ");
@@ -895,9 +918,18 @@ void exEnter(ExState s, const char *why) {
       break;
     case EX_LANDING:
       // The computer lands it: PID on (it already is after AUTO) while the
-      // fan ramps down, so it doesn't just drop onto a guard.
+      // fan ramps down, and it leans the rocket over onto a guard (see
+      // EX_LAND_LEAN_DEG) so it doesn't stay balanced when the fan stops.
       if (targetPulse > ESC_MIN_US) stopEDF("exhibit: session over");
       if (!pidOn) setPID(true);
+      exRefBeforeLand = refDeg;
+      exLandTarget = (thetaDeg > EX_LAND_LEFT_DEG) ? EX_LAND_LEAN_DEG : -EX_LAND_LEAN_DEG;
+      // Start the goal where the rocket IS (no jerk back toward upright),
+      // but never past the target.
+      refDeg = (exLandTarget < 0.0f) ? max(thetaDeg, exLandTarget) : min(thetaDeg, exLandTarget);
+      integral = 0.0f;
+      Serial.print("EXHIBIT: landing, leaning it onto the ");
+      Serial.println(exLandTarget < 0.0f ? "right arm" : "left guard");
       break;
     case EX_SPINUP:
       setPID(false);                    // fan centered while it spins up
@@ -1017,9 +1049,14 @@ void updateExhibit() {
       }
       break;
 
-    case EX_LANDING:
+    case EX_LANDING: {
+      // Slide the goal over toward the guard (see EX_LAND_LEAN_DEG).
+      float stepDeg = EX_LAND_LEAN_DPS * DT;
+      if (refDeg < exLandTarget) refDeg = min(refDeg + stepDeg, exLandTarget);
+      else                       refDeg = max(refDeg - stepDeg, exLandTarget);
       if (!edfSpinning()) exEnter(EX_SLEEP, nullptr);   // fan stopped: ready again
       break;
+    }
 
     default:
       break;

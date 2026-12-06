@@ -45,11 +45,12 @@ Score: time within 10° of upright (the green zone) as a share of each turn. `EX
 |---|---|---|
 | Rise time | from 10 % to 90 % of the way from the start angle to the goal | the turn started ≥ 5° from the goal (e.g. on a guard) and got there |
 | Overshoot | the farthest it went past the goal after first reaching it (°) | same |
-| Settling time | from the start of the turn until it stays within ±2° of the goal, as long as it then stays there ≥ 1 s before the turn ends | it settled |
+| Settling time (±10°) | from the start of the turn until it stays in the green zone (within ±10° of the goal: our "hold it within ±10° of upright" goal), as long as it then stays there ≥ 1 s before the turn ends | it stayed in the zone |
+| Settling time (±2°) | the same, but until it stays within ±2° of the goal (really steady) | it settled |
 | Steady-state error | the average error over the last 2 s | it settled |
 | Average error | RMS of the error over the whole turn | always |
 
-The graph shows the rocket's tilt (green = visitor, purple = computer, grey = landing), the goal (dashed) and the upright zone, and marks the overshoot and the settling time. These numbers come from telemetry at 20 Hz, so times are good to about ±0.05 s. In "You vs computer", the better value in each row gets a star.
+The graph shows the rocket's tilt (green = visitor, purple = computer, grey = landing), the goal (dashed) and the upright zone, and marks the overshoot (yellow circle), when it stayed in the green zone (blue line) and when it settled within ±2° (green line). These numbers come from telemetry at 20 Hz, so times are good to about ±0.05 s. In "You vs computer", the better value in each row gets a star.
 
 ## Setup on exhibit day
 

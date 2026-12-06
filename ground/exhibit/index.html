@@ -1010,14 +1010,21 @@ function phaseStats(samples) {
       st.peakAt = p[k].abs; st.peakTilt = samples[k].tilt;
     }
   }
-  // Settling time: after the last moment it was outside +/- SETTLE_BAND_DEG,
-  // as long as it then stayed inside for SETTLE_HOLD_S before the turn ended.
-  let last = -1;
-  for (let i = 0; i < p.length; i++) if (Math.abs(p[i].e) > SETTLE_BAND_DEG) last = i;
-  if (last === -1) st.settle = 0;
-  else if (last < p.length - 1 && dur - p[last + 1].t >= SETTLE_HOLD_S) st.settle = p[last + 1].t;
-  else st.settle = null;
+  // Settling time: after the last moment it was outside +/- band, as long
+  // as it then stayed inside for SETTLE_HOLD_S before the turn ended.
+  // Two bands: +/- SETTLE_BAND_DEG (steady) and +/- UPRIGHT_DEG (in the
+  // green zone: the "hold it within 10 deg of upright" goal).
+  const settleTime = (band) => {
+    let last = -1;
+    for (let i = 0; i < p.length; i++) if (Math.abs(p[i].e) > band) last = i;
+    if (last === -1) return 0;
+    if (last < p.length - 1 && dur - p[last + 1].t >= SETTLE_HOLD_S) return p[last + 1].t;
+    return null;
+  };
+  st.settle = settleTime(SETTLE_BAND_DEG);
   if (st.settle !== null) st.settleAt = t0 + st.settle;
+  st.zone = settleTime(UPRIGHT_DEG);
+  if (st.zone !== null) st.zoneAt = t0 + st.zone;
   // Steady-state error: average error over the last SS_WINDOW_S, once settled
   if (st.settle !== null) {
     const tail = p.filter((q) => q.t >= dur - SS_WINDOW_S);
@@ -1104,7 +1111,9 @@ function statRows() {
       none: (x) => (!x.st ? "" : !x.st.step ? "started near the goal" : "never stood up") },
     { name: "Overshoot", why: "how far it swung past the goal", get: (x) => (x.st && x.st.step && x.st.reached ? x.st.over : null), f: (v) => `${v.toFixed(1)}°`, low: true,
       none: (x) => (!x.st ? "" : !x.st.step ? "started near the goal" : "never reached the goal") },
-    { name: "Settling time", why: `until it stayed within ±${SETTLE_BAND_DEG}°`, get: (x) => (x.st ? s1(x.st.settle) : null), f: (v) => `${v.toFixed(1)} s`, low: true,
+    { name: `Settling time (±${UPRIGHT_DEG}°)`, why: "until it stayed in the green zone", get: (x) => (x.st ? s1(x.st.zone) : null), f: (v) => `${v.toFixed(1)} s`, low: true,
+      none: () => "didn't stay in the zone" },
+    { name: `Settling time (±${SETTLE_BAND_DEG}°)`, why: "until it stayed really steady", get: (x) => (x.st ? s1(x.st.settle) : null), f: (v) => `${v.toFixed(1)} s`, low: true,
       none: () => "didn't settle" },
     { name: "Steady-state error", why: "how far off it ended up", get: (x) => (x.st && x.st.ss !== null ? Math.abs(x.st.ss) : null), f: (v) => `${v.toFixed(1)}°`, low: true,
       none: () => "didn't settle" },
@@ -1156,6 +1165,7 @@ function buildResults(r) {
   const ann = (r.cpu || r.you).st;
   const bits = [];
   if (ann && ann.step && ann.reached) bits.push("the yellow circle is the overshoot");
+  if (ann && ann.zone !== null && ann.zone > 0) bits.push(`the blue line is where it stayed in the green zone (±${UPRIGHT_DEG}°)`);
   if (ann && ann.settle !== null && ann.settle > 0) bits.push(`the green line is where it settled (stayed within ±${SETTLE_BAND_DEG}°)`);
   setText("resNote", bits.length ? "On the graph, " + bits.join(", and ") + "." : "");
   document.querySelectorAll("#chartResBox .lgYou").forEach((e) => e.classList.toggle("hide", !r.you));
@@ -1240,6 +1250,13 @@ function drawChart(cv, samples, o) {
     g.beginPath(); g.arc(X(a.peakAt), Y(a.peakTilt), 8, 0, 2 * Math.PI); g.stroke();
     g.fillStyle = "#ffd23f"; g.textAlign = "left"; g.textBaseline = a.peakTilt >= 0 ? "bottom" : "top";
     g.fillText(`overshoot ${a.over.toFixed(1)}°`, X(a.peakAt) + 10, Y(a.peakTilt) + (a.peakTilt >= 0 ? -6 : 6));
+  }
+  if (a && a.zone !== null && a.zone > 0) {
+    const x = X(a.zoneAt);
+    g.strokeStyle = "#5cc8ff"; g.lineWidth = 2; g.setLineDash([3, 5]);
+    g.beginPath(); g.moveTo(x, TOP); g.lineTo(x, TOP + ph); g.stroke(); g.setLineDash([]);
+    g.fillStyle = "#5cc8ff"; g.textAlign = "left"; g.textBaseline = "top";
+    g.fillText(`in the zone at ${a.zone.toFixed(1)} s`, x + 5, TOP + 4);
   }
   if (a && a.settle !== null && a.settle > 0) {
     const x = X(a.settleAt);

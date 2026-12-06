@@ -9,14 +9,31 @@
   TVC EXHIBIT SCREEN (runs on the team laptop next to the rocket)
   ============================================================
   Open this file in Chrome or Edge (Web Serial only works there).
-  The Teensy (TVCPIDLiveTuning, "exhibit on") runs every visitor session:
-  timing, fan, safety. This page only SHOWS what the Teensy reports in its
-  "@S" telemetry lines and sends operator commands. If this page crashes,
+
+  What the visitor sees:
+    START MENU  (tilt the joystick to choose, press its button to pick)
+      1. How it works      slides with animations, for 10-15 year olds.
+                           Page only: the fan stays off.
+      2. You fly           the visitor flies it until they press again.
+      3. Computer flies    the PID stands it up and holds it.
+      4. You vs computer   same time each; who keeps it upright longer?
+    Live graph of tilt vs goal while it flies, then a RESULTS screen with
+    the score, overshoot, settling time, rise time, etc.
+
+  Who does what: the Teensy (TVCPIDLiveTuning, "exhibit on", section 10c)
+  runs every session once it starts: timing, fan, safety. This page shows
+  the menu, sends "go user / go auto / go both", and then only SHOWS what
+  the Teensy reports in its "@S" telemetry lines. If this page crashes,
   the Teensy still finishes the session safely.
+
+  The joystick reaches the page through the telemetry: "joy" (stick
+  position) and "btn" (a press counter). So the menu needs the matching
+  sketch; with an older sketch the screen says to re-upload.
 
   Operator panel: press the "o" key or click the faint gear, bottom right.
   Demo mode (no hardware): operator panel -> "Demo mode". Space = button,
-  left/right arrows = joystick.
+  left/right arrows = joystick. Without demo mode, the arrow keys and
+  Enter also work the menu (handy on a laptop).
 
   IMPORTANT: only one program can have the Teensy's port open. Close the
   Arduino Serial Monitor before connecting, and press Disconnect (or close
@@ -36,6 +53,8 @@
     --good: #2ecc71;
     --warn: #f5a623;
     --bad: #ff5b5b;
+    --you: #2ecc71;
+    --cpu: #a78bfa;
     color-scheme: dark;
   }
   * { box-sizing: border-box; }
@@ -52,13 +71,13 @@
   #app {
     height: 100%;
     display: grid;
-    grid-template-rows: auto 1fr auto;
+    grid-template-rows: auto minmax(0, 1fr) auto;
     background: radial-gradient(120% 90% at 75% 40%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 60%), var(--bg);
     transition: background 0.6s;
   }
   header.top {
     display: flex; justify-content: space-between; align-items: center;
-    padding: 18px 32px; letter-spacing: 0.18em; font-weight: 700; color: var(--muted);
+    padding: 16px 32px; letter-spacing: 0.18em; font-weight: 700; color: var(--muted);
     font-size: clamp(12px, 1.3vw, 18px);
   }
   #conn { letter-spacing: 0.04em; font-weight: 600; }
@@ -66,54 +85,115 @@
   #conn.ok .dot { background: var(--good); }
   #conn.demo .dot { background: var(--warn); }
 
-  main.stage {
-    display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-    gap: 24px; padding: 0 40px; min-height: 0; align-items: center;
-  }
-  .left { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+  main { position: relative; min-height: 0; }
+  .screen { display: none; height: 100%; min-height: 0; }
+  .screen.on { display: grid; }
+
+  /* ---- flight / paused screen: text + graph on the left, rocket on the right ---- */
+  #scrStage { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 24px; padding: 0 40px; align-items: center; }
+  .left { display: flex; flex-direction: column; gap: 14px; min-width: 0; min-height: 0; max-height: 100%; justify-content: center; }
   #mode {
-    font-size: clamp(34px, 5.6vw, 92px); font-weight: 900; line-height: 1.0;
+    font-size: clamp(32px, 5vw, 84px); font-weight: 900; line-height: 1.0;
     color: var(--accent); text-transform: uppercase; letter-spacing: 0.01em;
     transition: color 0.4s;
   }
   #big {
-    font-size: clamp(80px, 14vw, 240px); font-weight: 900; line-height: 0.9;
+    font-size: clamp(56px, 8vw, 140px); font-weight: 900; line-height: 0.9;
     font-variant-numeric: tabular-nums;
   }
   #big:empty, #live:empty, #sub:empty { display: none; }
-  #sub { font-size: clamp(18px, 2.2vw, 38px); line-height: 1.3; color: var(--ink); max-width: 28ch; }
-  .bar { height: 18px; border-radius: 9px; background: var(--line); overflow: hidden; max-width: 640px; }
+  #sub { font-size: clamp(18px, 2vw, 34px); line-height: 1.3; color: var(--ink); max-width: 30ch; }
+  .bar { height: 18px; border-radius: 9px; background: var(--line); overflow: hidden; max-width: 640px; flex: none; }
   .bar > div { height: 100%; width: 0%; background: var(--accent); border-radius: 9px; transition: width 0.1s linear; }
-  .bar.hidden { visibility: hidden; }
-  #live { font-size: clamp(18px, 2vw, 34px); color: var(--muted); font-variant-numeric: tabular-nums; }
+  .bar.hidden { display: none; }
+  #live { font-size: clamp(16px, 1.8vw, 30px); color: var(--muted); font-variant-numeric: tabular-nums; }
   #live b { color: var(--good); }
-
-  /* result card */
-  #result { display: none; flex-direction: column; gap: 14px; max-width: 680px; }
-  #result.show { display: flex; }
-  .row { display: grid; grid-template-columns: 7.5em 1fr 4.2em; align-items: center; gap: 14px; font-size: clamp(18px, 2vw, 32px); }
-  .row .meter { height: 34px; border-radius: 8px; background: var(--line); overflow: hidden; }
-  .row .meter > div { height: 100%; width: 0%; border-radius: 8px; transition: width 1.2s cubic-bezier(.2,.8,.2,1); }
-  .row .pct { font-weight: 800; text-align: right; font-variant-numeric: tabular-nums; }
-  #rowYou .meter > div { background: var(--good); }
-  #rowCpu .meter > div { background: #a78bfa; }
-  #verdict { font-size: clamp(22px, 2.8vw, 48px); font-weight: 800; }
-  #best { color: var(--muted); font-size: clamp(16px, 1.6vw, 26px); }
+  .chartbox { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+  .chartbox canvas { width: 100%; display: block; background: #0e1530; border: 1px solid var(--line); border-radius: 12px; }
+  #chartLiveBox canvas { height: clamp(150px, 30vh, 330px); }
+  #chartLiveBox.hidden { display: none; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--muted); font-size: clamp(13px, 1.2vw, 19px); }
+  .legend i { display: inline-block; width: 26px; height: 0; border-top: 4px solid; vertical-align: middle; margin-right: 6px; }
+  .legend i.goal { border-top: 3px dashed var(--ink); }
+  .legend i.zone { height: 14px; border: 1px solid #2ecc7180; background: #2ecc7130; width: 20px; }
+  .legend .hide { display: none; }
+  #bLearnPaused { align-self: flex-start; }
 
   /* rocket drawing */
   .right { display: flex; flex-direction: column; align-items: center; min-height: 0; height: 100%; justify-content: center; }
-  #rocketSvg { width: 100%; max-height: 72vh; }
+  #rocketSvg { width: 100%; max-height: 70vh; }
   #readout { display: flex; gap: 28px; color: var(--muted); font-size: clamp(14px, 1.5vw, 24px); font-variant-numeric: tabular-nums; }
   #readout span b { color: var(--ink); }
 
-  footer.how {
-    display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; padding: 18px 40px 26px;
+  /* ---- start menu ---- */
+  #scrMenu { grid-template-rows: auto 1fr; padding: 0 40px 10px; gap: 20px; align-content: center; }
+  #scrMenu h1 { margin: 0; text-align: center; font-size: clamp(30px, 4.4vw, 76px); font-weight: 900; letter-spacing: 0.01em; }
+  #scrMenu h1 small { display: block; font-size: 0.38em; font-weight: 600; color: var(--muted); letter-spacing: 0.02em; margin-top: 6px; }
+  #cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(12px, 1.6vw, 28px); align-items: stretch; }
+  .mcard {
+    position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 10px;
+    background: var(--panel); border: 3px solid var(--line); border-radius: 22px; padding: clamp(14px, 2vw, 30px) clamp(10px, 1.2vw, 20px);
+    color: var(--ink); cursor: pointer; transition: transform 0.18s, border-color 0.18s, box-shadow 0.18s, opacity 0.18s; opacity: 0.72;
   }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 18px; font-size: clamp(13px, 1.25vw, 20px); line-height: 1.35; color: var(--muted); }
-  .card b { color: var(--ink); display: block; margin-bottom: 4px; font-size: 1.08em; }
+  .mcard svg { width: min(70%, 150px); height: auto; }
+  .mcard b { font-size: clamp(20px, 2.2vw, 38px); line-height: 1.1; }
+  .mcard span { font-size: clamp(14px, 1.35vw, 22px); color: var(--muted); line-height: 1.3; }
+  .mcard.sel { transform: scale(1.06); opacity: 1; border-color: var(--c); box-shadow: 0 0 0 6px color-mix(in srgb, var(--c) 25%, transparent), 0 18px 50px #0008; }
+  .mcard.sel b { color: var(--c); }
+  .mcard.starting::after { content: "Starting..."; position: absolute; inset: 0; display: grid; place-items: center; border-radius: 19px; background: #0b1020d9; font-size: clamp(20px, 2vw, 32px); font-weight: 800; }
 
-  /* attention pulse on "press the button" */
+  /* ---- how it works ---- */
+  #scrLearn { grid-template-rows: 1fr auto; padding: 0 40px 6px; gap: 10px; }
+  .slide { display: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 36px; align-items: center; min-height: 0; }
+  .slide.on { display: grid; }
+  .slide .art { display: flex; justify-content: center; align-items: center; min-height: 0; height: 100%; }
+  .slide .art svg { width: 100%; max-height: 64vh; }
+  .slide h2 { margin: 0 0 14px; font-size: clamp(28px, 3.8vw, 64px); line-height: 1.05; font-weight: 900; color: #ffd23f; }
+  .slide p, .slide li { font-size: clamp(17px, 1.75vw, 30px); line-height: 1.38; margin: 0 0 12px; max-width: 34ch; }
+  .slide ul { padding-left: 1.1em; margin: 0; }
+  .slide li { margin-bottom: 8px; }
+  .slide em { font-style: normal; color: #ffd23f; font-weight: 800; }
+  .slide .kicker { font-size: clamp(14px, 1.2vw, 20px); letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); font-weight: 700; margin-bottom: 6px; }
+  #dots { display: flex; justify-content: center; gap: 10px; }
+  #dots i { width: 14px; height: 14px; border-radius: 50%; background: var(--line); }
+  #dots i.on { background: #ffd23f; }
+
+  /* ---- results ---- */
+  #scrResults { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 32px; padding: 0 40px; align-items: center; }
+  #resTitle { margin: 0; font-size: clamp(30px, 4vw, 68px); font-weight: 900; line-height: 1.05; color: #facc15; }
+  #resSub { font-size: clamp(17px, 1.7vw, 28px); line-height: 1.35; margin: 8px 0 16px; max-width: 34ch; }
+  #result { display: flex; flex-direction: column; gap: 12px; max-width: 680px; }
+  .row { display: grid; grid-template-columns: 6.5em 1fr 4.2em; align-items: center; gap: 14px; font-size: clamp(17px, 1.8vw, 30px); }
+  .row.hide { display: none; }
+  .row .meter { height: 30px; border-radius: 8px; background: var(--line); overflow: hidden; }
+  .row .meter > div { height: 100%; width: 0%; border-radius: 8px; transition: width 1.2s cubic-bezier(.2,.8,.2,1); }
+  .row .pct { font-weight: 800; text-align: right; font-variant-numeric: tabular-nums; }
+  #rowYou .meter > div { background: var(--you); }
+  #rowCpu .meter > div { background: var(--cpu); }
+  #stats { width: 100%; max-width: 680px; border-collapse: collapse; margin-top: 18px; font-size: clamp(14px, 1.3vw, 22px); }
+  #stats th, #stats td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; }
+  #stats th:first-child, #stats td:first-child { text-align: left; }
+  #stats thead th { color: var(--muted); font-weight: 700; }
+  #stats td small { display: block; color: var(--muted); font-size: 0.72em; line-height: 1.2; }
+  #stats td.win { color: var(--good); font-weight: 800; }
+  #stats td.win::after { content: " \2605"; }
+  #best { color: var(--muted); font-size: clamp(15px, 1.4vw, 24px); margin-top: 12px; }
+  #chartResBox canvas { height: min(52vh, 520px); }
+  #resNote { color: var(--muted); font-size: clamp(13px, 1.15vw, 18px); line-height: 1.35; }
+
+  /* ---- bottom hint line, toast ---- */
+  footer#hint { text-align: center; padding: 12px 40px 20px; color: var(--muted); font-size: clamp(15px, 1.6vw, 26px); min-height: 1.6em; }
+  footer#hint b { color: var(--ink); }
+  #toast {
+    position: fixed; left: 50%; top: 70px; transform: translateX(-50%); background: #3a2b0b; border: 2px solid var(--warn);
+    color: var(--ink); padding: 12px 22px; border-radius: 12px; font-size: clamp(16px, 1.6vw, 26px); font-weight: 700;
+    display: none; max-width: 90vw; text-align: center; z-index: 5;
+  }
+  #toast.on { display: block; }
+
+  /* attention pulse */
   .pulse { animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
 
   /* flame flicker: each layer at its own rate so it never looks looped */
   .flicker-a, .flicker-b, .flicker-c { transform-box: fill-box; transform-origin: 50% 0%; }
@@ -123,8 +203,56 @@
   @keyframes flickA { from { transform: scale(0.94, 0.9); } to { transform: scale(1.06, 1.08); } }
   @keyframes flickB { from { transform: scale(1.05, 0.88); } to { transform: scale(0.95, 1.1); } }
   @keyframes flickC { from { transform: scale(0.9, 0.92); opacity: 0.85; } to { transform: scale(1.1, 1.06); opacity: 1; } }
-  @media (prefers-reduced-motion: reduce) { .flicker-a, .flicker-b, .flicker-c { animation: none; } }
-  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+  /* the test-stand plume flickers along its length (it points right) */
+  .flickX { transform-box: fill-box; transform-origin: 0% 50%; animation: flickX 0.13s ease-in-out infinite alternate; }
+  @keyframes flickX { from { transform: scale(0.93, 0.95); } to { transform: scale(1.05, 1.04); } }
+
+  /* ---- slide animations (all in each SVG's own viewBox units) ---- */
+  .anim-bob { animation: bob 1.8s ease-in-out infinite alternate; }
+  @keyframes bob { from { transform: translateY(6px); } to { transform: translateY(-10px); } }
+  .gas { animation: gas 0.9s linear infinite; }
+  @keyframes gas { from { transform: translateY(0); opacity: 0.95; } to { transform: translateY(70px); opacity: 0; } }
+  .gimbal { transform-box: view-box; transform-origin: 112px 130px; animation: swing 1.5s ease-in-out infinite alternate; }
+  @keyframes swing { from { transform: rotate(-11deg); } to { transform: rotate(11deg); } }
+  .land { transform-box: view-box; transform-origin: 200px 268px; animation: land 7s ease-in-out infinite; }
+  @keyframes land {
+    0%   { transform: translateY(-190px) rotate(9deg); }
+    25%  { transform: translateY(-120px) rotate(-6deg); }
+    45%  { transform: translateY(-55px) rotate(3deg); }
+    62%  { transform: translateY(-12px) rotate(-1deg); }
+    72%, 100% { transform: translateY(0) rotate(0deg); }
+  }
+  .landNozzle { transform-box: view-box; transform-origin: 200px 268px; animation: landNozzle 7s ease-in-out infinite; }
+  @keyframes landNozzle {
+    0%   { transform: rotate(-14deg); }
+    25%  { transform: rotate(10deg); }
+    45%  { transform: rotate(-6deg); }
+    62%  { transform: rotate(2deg); }
+    72%, 100% { transform: rotate(0deg); }
+  }
+  .landFlame { animation: landFlame 7s linear infinite; }
+  @keyframes landFlame { 0%, 70% { opacity: 1; } 76%, 100% { opacity: 0; } }
+  .broomHand { animation: hand 4s ease-in-out infinite; }
+  @keyframes hand { 0%,100% { transform: translateX(0); } 22% { transform: translateX(-34px); } 40% { transform: translateX(-18px); } 58% { transform: translateX(14px); } 76% { transform: translateX(34px); } 90% { transform: translateX(10px); } }
+  .broomStick { transform-box: view-box; transform-origin: 200px 236px; animation: stick 4s ease-in-out infinite; }
+  @keyframes stick { 0%,100% { transform: rotate(-5deg); } 15% { transform: rotate(-15deg); } 35% { transform: rotate(-4deg); } 52% { transform: rotate(9deg); } 68% { transform: rotate(15deg); } 85% { transform: rotate(3deg); } }
+  .loopNode { transform-box: fill-box; transform-origin: 50% 50%; animation: node 2.4s ease-in-out infinite; }
+  @keyframes node { 0%, 30%, 100% { transform: scale(1); filter: none; } 8% { transform: scale(1.16); filter: brightness(1.4); } }
+  .draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw 7s ease-out infinite; }
+  @keyframes draw { 0% { stroke-dashoffset: 1; } 45%, 100% { stroke-dashoffset: 0; } }
+  .appear1 { animation: appear1 7s linear infinite; }
+  .appear2 { animation: appear2 7s linear infinite; }
+  @keyframes appear1 { 0%, 22% { opacity: 0; } 28%, 100% { opacity: 1; } }
+  @keyframes appear2 { 0%, 46% { opacity: 0; } 52%, 100% { opacity: 1; } }
+  .spinFan { transform-box: fill-box; transform-origin: 50% 50%; animation: spin 0.25s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  @media (prefers-reduced-motion: reduce) {
+    .flicker-a, .flicker-b, .flicker-c, .flickX, .anim-bob, .gas, .gimbal, .land, .landNozzle, .landFlame,
+    .broomHand, .broomStick, .loopNode, .spinFan, .pulse { animation: none; }
+    .draw { animation: none; stroke-dashoffset: 0; }
+    .appear1, .appear2 { animation: none; opacity: 1; }
+  }
 
   #gear {
     position: fixed; right: 10px; bottom: 8px; width: 30px; height: 30px; border-radius: 50%;
@@ -137,7 +265,7 @@
     position: fixed; top: 0; right: 0; height: 100%; width: min(560px, 100%);
     background: #0f1528f2; border-left: 1px solid var(--line); padding: 16px 18px;
     overflow-y: auto; display: none; flex-direction: column; gap: 14px; font-size: 14px;
-    backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px); z-index: 10;
   }
   #op.show { display: flex; }
   #op h2 { margin: 0; font-size: 16px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
@@ -150,9 +278,11 @@
   .btn.go { background: #1e5b3a; border-color: #2c8a57; }
   .btn.warn { background: #6b4a12; border-color: #a8741c; }
   .btn.danger { background: #8a1f1f; border-color: #c43a3a; font-weight: 700; }
+  .btn.big { font-size: clamp(16px, 1.5vw, 24px); padding: 10px 18px; }
   .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
   .grid4 label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 12px; }
   .grid4 input { width: 100%; background: #0b1020; color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; }
+  .check { display: flex; gap: 8px; align-items: center; color: var(--muted); margin-top: 8px; }
   #opStatus { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 12px; font-variant-numeric: tabular-nums; }
   #opStatus .k { color: var(--muted); }
   #log {
@@ -169,9 +299,14 @@
 
   @media (max-width: 800px) {
     body { overflow: auto; }
-    main.stage { grid-template-columns: 1fr; padding: 0 16px; }
-    footer.how { grid-template-columns: 1fr; padding: 16px; }
+    #app { height: auto; min-height: 100%; }
+    .screen.on { height: auto; }
+    #scrStage, #scrResults, .slide.on { grid-template-columns: 1fr; padding: 0 16px; }
+    #scrMenu, #scrLearn { padding: 0 16px 10px; }
+    #cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     header.top { padding: 14px 16px; }
+    footer#hint { padding: 12px 16px 20px; }
+    .grid4 { grid-template-columns: repeat(2, 1fr); }
   }
 </style>
 </head>
@@ -183,97 +318,415 @@
     <div id="conn"><span class="dot"></span><span id="connText">Not connected</span></div>
   </header>
 
-  <main class="stage">
-    <section class="left">
-      <div id="mode">Paused</div>
-      <div id="big"></div>
-      <div id="sub">Please ask a team member for help.</div>
-      <div class="bar hidden" id="bar"><div id="barFill"></div></div>
-      <div id="live"></div>
-      <div id="result">
-        <div class="row" id="rowYou"><span>You</span><div class="meter"><div></div></div><span class="pct">0%</span></div>
-        <div class="row" id="rowCpu"><span>Computer</span><div class="meter"><div></div></div><span class="pct">0%</span></div>
-        <div id="verdict"></div>
-        <div id="best"></div>
+  <main>
+    <!-- ============ FLIGHT / PAUSED: words + live graph, rocket drawing ============ -->
+    <section class="screen" id="scrStage">
+      <div class="left">
+        <div id="mode">Paused</div>
+        <div id="big"></div>
+        <div id="sub">Please ask a team member for help.</div>
+        <div class="bar hidden" id="bar"><div id="barFill"></div></div>
+        <div id="live"></div>
+        <button class="btn big" id="bLearnPaused">How does it work? &#9654;</button>
+        <div class="chartbox hidden" id="chartLiveBox">
+          <canvas id="chartLive" aria-label="Graph of the rocket's tilt and the goal over time"></canvas>
+          <div class="legend">
+            <span class="lgYou"><i style="border-color:var(--you)"></i>You</span>
+            <span class="lgCpu"><i style="border-color:var(--cpu)"></i>Computer</span>
+            <span><i class="goal"></i>Goal</span>
+            <span><i class="zone"></i>Upright zone</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="right">
+        <!-- Side view. The pivot pin is at (0,0), a third of the way up the body
+             (CAD: 12 in tall body, pivot 4 in from the bottom; 1 in = 30 units).
+             The rocket rotates about the pin. The EDF sits in the lower chassis,
+             BELOW the pivot, on its own gimbal. SVG rotate() is clockwise-positive. -->
+        <svg id="rocketSvg" viewBox="-260 -340 520 540" aria-label="Rocket tilt">
+          <defs>
+            <!-- flame colours: hot near the duct, fading out at the tip -->
+            <linearGradient id="flameOuter" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#ff7a1a" stop-opacity="0.95"/>
+              <stop offset="0.6" stop-color="#ff3d00" stop-opacity="0.6"/>
+              <stop offset="1" stop-color="#ff3d00" stop-opacity="0"/>
+            </linearGradient>
+            <linearGradient id="flameMid" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#ffd23f"/>
+              <stop offset="1" stop-color="#ff9f1a" stop-opacity="0"/>
+            </linearGradient>
+            <linearGradient id="flameCore" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#ffffff"/>
+              <stop offset="1" stop-color="#fff3b0" stop-opacity="0"/>
+            </linearGradient>
+            <filter id="glow" x="-100%" y="-50%" width="300%" height="200%">
+              <feGaussianBlur stdDeviation="6"/>
+            </filter>
+          </defs>
+          <!-- upright zone (+/- UPRIGHT_DEG), centred on the pivot -->
+          <path id="zone" fill="#2ecc71" fill-opacity="0.13" stroke="#2ecc71" stroke-opacity="0.5" stroke-dasharray="6 6"/>
+          <text id="zoneLabel" x="0" y="-322" text-anchor="middle" fill="#2ecc71" fill-opacity="0.8" font-size="16" font-weight="700" letter-spacing="2">UPRIGHT ZONE</text>
+          <!-- ground, the A-frame holding the pivot pin (behind the rocket), guard arms -->
+          <line x1="-230" y1="172" x2="230" y2="172" stroke="#2a3557" stroke-width="4"/>
+          <path d="M -78 172 L -12 -6 L 12 -6 L 78 172 Z" fill="#232d4d"/>
+          <line id="armL" stroke="#56607a" stroke-width="10" stroke-linecap="round"/>
+          <line id="armR" stroke="#56607a" stroke-width="10" stroke-linecap="round"/>
+          <!-- rocket (rotated about the pivot by the tilt) -->
+          <g id="rocket">
+            <path d="M -48 66 L -74 120 L -48 120 Z M 48 66 L 74 120 L 48 120 Z" fill="#c0392b"/>
+            <path id="body" d="M -48 120 L -48 -240 Q 0 -330 48 -240 L 48 120 Z" fill="#e8ecf5" stroke="#2ecc71" stroke-width="5"/>
+            <circle cx="0" cy="-190" r="13" fill="#5ab0ff" stroke="#39456b" stroke-width="3"/>
+            <rect x="-48" y="-120" width="96" height="10" fill="#c0392b"/>
+            <!-- lower chassis, cut away to show the EDF -->
+            <rect x="-38" y="16" width="76" height="98" rx="6" fill="#1b2442" stroke="#39456b" stroke-width="2"/>
+            <!-- EDF on its gimbal (rotated by the fan command, relative to the body) -->
+            <g id="edf" transform="translate(0,62)">
+              <!-- flame out of the bottom of the duct; JS scales it with throttle -->
+              <g id="flame" transform="translate(0,30) scale(1,0)">
+                <g class="flicker-a">
+                  <path d="M -24 0 Q -30 45 0 100 Q 30 45 24 0 Z" fill="#ff5a1f" opacity="0.55" filter="url(#glow)"/>
+                  <path d="M -19 0 Q -24 42 0 100 Q 24 42 19 0 Z" fill="url(#flameOuter)"/>
+                </g>
+                <path class="flicker-b" d="M -13 0 Q -16 30 0 70 Q 16 30 13 0 Z" fill="url(#flameMid)"/>
+                <path class="flicker-c" d="M -7 0 Q -8 16 0 38 Q 8 16 7 0 Z" fill="url(#flameCore)"/>
+              </g>
+              <rect x="-24" y="-30" width="48" height="60" rx="8" fill="#39456b" stroke="#8b95ad" stroke-width="2"/>
+              <line x1="-16" y1="-8" x2="16" y2="-8" stroke="#8b95ad" stroke-width="2"/>
+              <line x1="-16" y1="2" x2="16" y2="2" stroke="#8b95ad" stroke-width="2"/>
+              <circle cx="0" cy="0" r="4" fill="#8b95ad"/>
+            </g>
+          </g>
+          <!-- pivot pin, on top -->
+          <circle cx="0" cy="0" r="10" fill="#f4f6fb" stroke="#39456b" stroke-width="3"/>
+        </svg>
+        <div id="readout">
+          <span>Tilt <b id="rTilt">--</b></span>
+          <span>Goal <b id="rGoal">--</b></span>
+          <span>Fan <b id="rFan">--</b></span>
+          <span>Thrust <b id="rThr">--</b></span>
+        </div>
       </div>
     </section>
 
-    <section class="right">
-      <!-- Side view. The pivot pin is at (0,0), a third of the way up the body
-           (CAD: 12 in tall body, pivot 4 in from the bottom; 1 in = 30 units).
-           The rocket rotates about the pin. The EDF sits in the lower chassis,
-           BELOW the pivot, on its own gimbal. SVG rotate() is clockwise-positive. -->
-      <svg id="rocketSvg" viewBox="-260 -340 520 540" aria-label="Rocket tilt">
-        <defs>
-          <!-- flame colours: hot near the duct, fading out at the tip -->
-          <linearGradient id="flameOuter" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="#ff7a1a" stop-opacity="0.95"/>
-            <stop offset="0.6" stop-color="#ff3d00" stop-opacity="0.6"/>
-            <stop offset="1" stop-color="#ff3d00" stop-opacity="0"/>
-          </linearGradient>
-          <linearGradient id="flameMid" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="#ffd23f"/>
-            <stop offset="1" stop-color="#ff9f1a" stop-opacity="0"/>
-          </linearGradient>
-          <linearGradient id="flameCore" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="#ffffff"/>
-            <stop offset="1" stop-color="#fff3b0" stop-opacity="0"/>
-          </linearGradient>
-          <filter id="glow" x="-100%" y="-50%" width="300%" height="200%">
-            <feGaussianBlur stdDeviation="6"/>
-          </filter>
-        </defs>
-        <!-- upright zone (+/- UPRIGHT_DEG), centred on the pivot -->
-        <path id="zone" fill="#2ecc71" fill-opacity="0.13" stroke="#2ecc71" stroke-opacity="0.5" stroke-dasharray="6 6"/>
-        <text id="zoneLabel" x="0" y="-322" text-anchor="middle" fill="#2ecc71" fill-opacity="0.8" font-size="16" font-weight="700" letter-spacing="2">UPRIGHT ZONE</text>
-        <!-- ground, the A-frame holding the pivot pin (behind the rocket), guard arms -->
-        <line x1="-230" y1="172" x2="230" y2="172" stroke="#2a3557" stroke-width="4"/>
-        <path d="M -78 172 L -12 -6 L 12 -6 L 78 172 Z" fill="#232d4d"/>
-        <line id="armL" stroke="#56607a" stroke-width="10" stroke-linecap="round"/>
-        <line id="armR" stroke="#56607a" stroke-width="10" stroke-linecap="round"/>
-        <!-- rocket (rotated about the pivot by the tilt) -->
-        <g id="rocket">
-          <path d="M -48 66 L -74 120 L -48 120 Z M 48 66 L 74 120 L 48 120 Z" fill="#c0392b"/>
-          <path id="body" d="M -48 120 L -48 -240 Q 0 -330 48 -240 L 48 120 Z" fill="#e8ecf5" stroke="#2ecc71" stroke-width="5"/>
-          <circle cx="0" cy="-190" r="13" fill="#5ab0ff" stroke="#39456b" stroke-width="3"/>
-          <rect x="-48" y="-120" width="96" height="10" fill="#c0392b"/>
-          <!-- lower chassis, cut away to show the EDF -->
-          <rect x="-38" y="16" width="76" height="98" rx="6" fill="#1b2442" stroke="#39456b" stroke-width="2"/>
-          <!-- EDF on its gimbal (rotated by the fan command, relative to the body) -->
-          <g id="edf" transform="translate(0,62)">
-            <!-- flame out of the bottom of the duct; JS scales it with throttle -->
-            <g id="flame" transform="translate(0,30) scale(1,0)">
-              <g class="flicker-a">
-                <path d="M -24 0 Q -30 45 0 100 Q 30 45 24 0 Z" fill="#ff5a1f" opacity="0.55" filter="url(#glow)"/>
-                <path d="M -19 0 Q -24 42 0 100 Q 24 42 19 0 Z" fill="url(#flameOuter)"/>
+    <!-- ============ START MENU ============ -->
+    <section class="screen" id="scrMenu">
+      <h1>What do you want to do?<small>Tilt the joystick to choose, then press its button</small></h1>
+      <div id="cards">
+        <button class="mcard" data-i="0" style="--c:#ffd23f">
+          <svg viewBox="0 0 120 120" aria-hidden="true">
+            <circle cx="60" cy="48" r="30" fill="#ffd23f"/><rect x="46" y="76" width="28" height="12" rx="3" fill="#c9a227"/>
+            <rect x="48" y="90" width="24" height="7" rx="3" fill="#8b95ad"/><path d="M52 60 L60 38 L68 60" fill="none" stroke="#7a5b00" stroke-width="4"/>
+            <g stroke="#ffd23f" stroke-width="5" stroke-linecap="round"><line x1="60" y1="4" x2="60" y2="11"/><line x1="18" y1="20" x2="24" y2="26"/><line x1="102" y1="20" x2="96" y2="26"/><line x1="8" y1="50" x2="16" y2="50"/><line x1="112" y1="50" x2="104" y2="50"/></g>
+          </svg>
+          <b>How it works</b><span>How do rockets steer? Short animated tour.</span>
+        </button>
+        <button class="mcard" data-i="1" style="--c:#2ecc71">
+          <svg viewBox="0 0 120 120" aria-hidden="true">
+            <rect x="22" y="78" width="76" height="26" rx="8" fill="#39456b"/><line x1="60" y1="80" x2="74" y2="34" stroke="#c7cede" stroke-width="8" stroke-linecap="round"/>
+            <circle cx="75" cy="30" r="14" fill="#2ecc71"/><circle cx="40" cy="91" r="6" fill="#ff5b5b"/>
+          </svg>
+          <b>You fly</b><span>Can you balance the rocket with the joystick?</span>
+        </button>
+        <button class="mcard" data-i="2" style="--c:#a78bfa">
+          <svg viewBox="0 0 120 120" aria-hidden="true">
+            <rect x="30" y="30" width="60" height="60" rx="8" fill="#a78bfa"/><rect x="44" y="44" width="32" height="32" rx="4" fill="#3b2a78"/>
+            <g stroke="#a78bfa" stroke-width="5" stroke-linecap="round"><line x1="44" y1="14" x2="44" y2="26"/><line x1="60" y1="14" x2="60" y2="26"/><line x1="76" y1="14" x2="76" y2="26"/>
+            <line x1="44" y1="94" x2="44" y2="106"/><line x1="60" y1="94" x2="60" y2="106"/><line x1="76" y1="94" x2="76" y2="106"/>
+            <line x1="14" y1="44" x2="26" y2="44"/><line x1="14" y1="60" x2="26" y2="60"/><line x1="14" y1="76" x2="26" y2="76"/>
+            <line x1="94" y1="44" x2="106" y2="44"/><line x1="94" y1="60" x2="106" y2="60"/><line x1="94" y1="76" x2="106" y2="76"/></g>
+          </svg>
+          <b>Computer flies</b><span>Watch the autopilot stand it up, with a live graph.</span>
+        </button>
+        <button class="mcard" data-i="3" style="--c:#f97316">
+          <svg viewBox="0 0 120 120" aria-hidden="true">
+            <circle cx="30" cy="60" r="24" fill="#2ecc71"/><circle cx="90" cy="60" r="24" fill="#a78bfa"/>
+            <text x="60" y="72" text-anchor="middle" font-size="34" font-weight="900" fill="#f97316" font-family="system-ui, sans-serif">VS</text>
+          </svg>
+          <b>You vs computer</b><span>Same time each. Who keeps it upright longer?</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- ============ HOW IT WORKS (for 10-15 year olds) ============ -->
+    <section class="screen" id="scrLearn">
+      <div id="slides" style="min-height:0;display:grid">
+
+        <!-- 1. Thrust -->
+        <div class="slide">
+          <div class="art">
+            <svg viewBox="0 0 400 330" aria-label="A rocket pushed up by gas going down">
+              <defs>
+                <marker id="mUp" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2ecc71"/></marker>
+                <marker id="mDn" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff9f1a"/></marker>
+              </defs>
+              <g class="anim-bob">
+                <path d="M200 30 Q228 60 228 96 L172 96 Q172 60 200 30 Z" fill="#c0392b"/>
+                <rect x="172" y="96" width="56" height="130" fill="#e8ecf5"/>
+                <circle cx="200" cy="130" r="11" fill="#5ab0ff" stroke="#39456b" stroke-width="3"/>
+                <path d="M172 186 L150 230 L172 226 Z M228 186 L250 230 L228 226 Z" fill="#c0392b"/>
+                <path d="M184 226 L216 226 L222 242 L178 242 Z" fill="#56607a"/>
+                <g transform="translate(200,242)">
+                  <g class="flicker-a"><path d="M-22 0 Q-26 40 0 86 Q26 40 22 0 Z" fill="url(#flameOuter)"/></g>
+                  <path class="flicker-b" d="M-13 0 Q-15 26 0 58 Q15 26 13 0 Z" fill="url(#flameMid)"/>
+                  <path class="flicker-c" d="M-6 0 Q-7 14 0 30 Q7 14 6 0 Z" fill="url(#flameCore)"/>
+                </g>
               </g>
-              <path class="flicker-b" d="M -13 0 Q -16 30 0 70 Q 16 30 13 0 Z" fill="url(#flameMid)"/>
-              <path class="flicker-c" d="M -7 0 Q -8 16 0 38 Q 8 16 7 0 Z" fill="url(#flameCore)"/>
-            </g>
-            <rect x="-24" y="-30" width="48" height="60" rx="8" fill="#39456b" stroke="#8b95ad" stroke-width="2"/>
-            <line x1="-16" y1="-8" x2="16" y2="-8" stroke="#8b95ad" stroke-width="2"/>
-            <line x1="-16" y1="2" x2="16" y2="2" stroke="#8b95ad" stroke-width="2"/>
-            <circle cx="0" cy="0" r="4" fill="#8b95ad"/>
-          </g>
-        </g>
-        <!-- pivot pin, on top -->
-        <circle cx="0" cy="0" r="10" fill="#f4f6fb" stroke="#39456b" stroke-width="3"/>
-      </svg>
-      <div id="readout">
-        <span>Tilt <b id="rTilt">--</b></span>
-        <span>Fan <b id="rFan">--</b></span>
-        <span>Thrust <b id="rThr">--</b></span>
+              <g fill="#ffb15e">
+                <circle class="gas" cx="186" cy="262" r="5" style="animation-delay:0s"/>
+                <circle class="gas" cx="212" cy="258" r="6" style="animation-delay:.3s"/>
+                <circle class="gas" cx="198" cy="270" r="4" style="animation-delay:.6s"/>
+                <circle class="gas" cx="178" cy="266" r="4" style="animation-delay:.45s"/>
+                <circle class="gas" cx="220" cy="268" r="5" style="animation-delay:.15s"/>
+              </g>
+              <line x1="310" y1="210" x2="310" y2="70" stroke="#2ecc71" stroke-width="10" marker-end="url(#mUp)"/>
+              <text x="310" y="240" text-anchor="middle" fill="#2ecc71" font-size="24" font-weight="900" font-family="system-ui, sans-serif">THRUST</text>
+              <line x1="90" y1="230" x2="90" y2="310" stroke="#ff9f1a" stroke-width="10" marker-end="url(#mDn)"/>
+              <text x="90" y="215" text-anchor="middle" fill="#ff9f1a" font-size="20" font-weight="800" font-family="system-ui, sans-serif">hot gas</text>
+            </svg>
+          </div>
+          <div>
+            <div class="kicker">Step 1 of 6 &middot; Thrust</div>
+            <h2>Push gas down, go up</h2>
+            <p>A rocket engine shoots hot gas out of its bottom, super fast.</p>
+            <p>The gas pushes back on the rocket. That push is called <em>thrust</em>.</p>
+            <p>Every push has an equal push back (Newton's 3rd law). Let go of a blown-up balloon and you'll see it!</p>
+          </div>
+        </div>
+
+        <!-- 2. Thrust vectoring: an engine swiveling on its gimbal, on a test stand -->
+        <div class="slide">
+          <div class="art">
+            <svg viewBox="0 0 400 260" aria-label="A rocket engine on a test stand, swiveling on its gimbal">
+              <defs>
+                <linearGradient id="plume" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0" stop-color="#e8f3ff"/>
+                  <stop offset="0.25" stop-color="#7cc4ff" stop-opacity="0.95"/>
+                  <stop offset="1" stop-color="#2f6bff" stop-opacity="0"/>
+                </linearGradient>
+                <linearGradient id="bell" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#c9ced9"/><stop offset="0.5" stop-color="#8d94a5"/><stop offset="1" stop-color="#5d6476"/>
+                </linearGradient>
+                <filter id="blur6" x="-20%" y="-60%" width="140%" height="220%"><feGaussianBlur stdDeviation="6"/></filter>
+                <marker id="mSw" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ffd23f"/></marker>
+              </defs>
+              <!-- test stand (girders) -->
+              <g stroke="#b5562b" stroke-width="7" fill="none">
+                <line x1="30" y1="20" x2="30" y2="250"/><line x1="70" y1="20" x2="70" y2="250"/>
+                <line x1="30" y1="60" x2="70" y2="100"/><line x1="70" y1="100" x2="30" y2="140"/><line x1="30" y1="140" x2="70" y2="180"/><line x1="70" y1="180" x2="30" y2="220"/>
+                <line x1="20" y1="20" x2="100" y2="20"/>
+              </g>
+              <rect x="70" y="112" width="34" height="36" fill="#56607a"/>
+              <!-- engine: turbopump block, chamber and bell, plus plume, all swiveling about the gimbal -->
+              <g class="gimbal">
+                <g>
+                  <path d="M200 98 Q300 112 392 130 Q300 148 200 162 Z" fill="url(#plume)" filter="url(#blur6)" class="flickX"/>
+                  <path d="M200 110 Q262 122 330 130 Q262 138 200 150 Z" fill="url(#plume)" class="flickX"/>
+                  <g fill="#ffffff" opacity="0.8">
+                    <path d="M222 130 l8 -6 l8 6 l-8 6 z"/><path d="M252 130 l7 -5 l7 5 l-7 5 z"/><path d="M280 130 l6 -4 l6 4 l-6 4 z"/>
+                  </g>
+                </g>
+                <rect x="112" y="108" width="30" height="44" rx="5" fill="#7d8597"/>
+                <path d="M142 116 L156 120 Q178 122 200 98 L200 162 Q178 138 156 140 L142 144 Z" fill="url(#bell)" stroke="#40475a" stroke-width="2"/>
+                <path d="M118 108 Q118 92 136 92 L150 92" stroke="#c9ced9" stroke-width="5" fill="none"/>
+                <path d="M126 152 Q126 170 146 170" stroke="#c9ced9" stroke-width="5" fill="none"/>
+              </g>
+              <!-- gimbal joint -->
+              <circle cx="112" cy="130" r="9" fill="#ffd23f" stroke="#7a5b00" stroke-width="3"/>
+              <path d="M222 62 A 120 120 0 0 1 222 198" fill="none" stroke="#ffd23f" stroke-width="5" stroke-dasharray="4 7" marker-start="url(#mSw)" marker-end="url(#mSw)"/>
+              <text x="82" y="200" text-anchor="start" fill="#ffd23f" font-size="19" font-weight="800" font-family="system-ui, sans-serif">gimbal</text>
+              <text x="82" y="222" text-anchor="start" fill="#ffd23f" font-size="15" font-family="system-ui, sans-serif">(a swivel joint)</text>
+              <line x1="112" y1="182" x2="112" y2="142" stroke="#ffd23f" stroke-width="2"/>
+            </svg>
+          </div>
+          <div>
+            <div class="kicker">Step 2 of 6 &middot; Thrust vectoring</div>
+            <h2>Steer by aiming the engine</h2>
+            <p>In space there's no air, so wings and fins can't steer.</p>
+            <p>Instead, the engine sits on a swivel joint called a <em>gimbal</em>. Point the flame a little sideways and the push changes direction, so the rocket turns.</p>
+            <p>Aiming the thrust to steer is called <em>thrust vectoring</em>.</p>
+          </div>
+        </div>
+
+        <!-- 3. Who uses it -->
+        <div class="slide">
+          <div class="art">
+            <svg viewBox="0 0 400 320" aria-label="A rocket booster landing upright by swiveling its engine">
+              <rect x="110" y="290" width="180" height="12" rx="3" fill="#56607a"/>
+              <text x="200" y="316" text-anchor="middle" fill="#9aa5c0" font-size="13" font-family="system-ui, sans-serif">landing pad</text>
+              <g class="land">
+                <rect x="188" y="70" width="24" height="190" rx="3" fill="#e8ecf5"/>
+                <rect x="188" y="70" width="24" height="16" fill="#2b2f3a"/>
+                <g stroke="#9aa5c0" stroke-width="4"><line x1="188" y1="92" x2="176" y2="86"/><line x1="212" y1="92" x2="224" y2="86"/></g>
+                <g stroke="#c7cede" stroke-width="4" stroke-linecap="round"><line x1="192" y1="240" x2="170" y2="288"/><line x1="208" y1="240" x2="230" y2="288"/></g>
+                <g class="landNozzle">
+                  <g class="landFlame" transform="translate(200,276)">
+                    <g class="flicker-a"><path d="M-12 0 Q-15 30 0 64 Q15 30 12 0 Z" fill="url(#flameOuter)"/></g>
+                    <path class="flicker-b" d="M-7 0 Q-9 18 0 40 Q9 18 7 0 Z" fill="url(#flameMid)"/>
+                  </g>
+                  <path d="M194 260 L206 260 L210 276 L190 276 Z" fill="#56607a"/>
+                </g>
+              </g>
+            </svg>
+          </div>
+          <div>
+            <div class="kicker">Step 3 of 6 &middot; Real rockets</div>
+            <h2>Who uses it?</h2>
+            <ul>
+              <li><em>SpaceX Falcon 9</em> boosters swivel their engines to land standing up.</li>
+              <li>NASA's <em>Space Shuttle</em> and <em>SLS</em> steered with gimbaled engines.</li>
+              <li>Fighter jets like the <em>F-22</em> tilt their exhaust nozzles to turn harder.</li>
+              <li><em>Our exhibit</em> does it with a fan instead of fire!</li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- 4. Balancing (inverted pendulum) -->
+        <div class="slide">
+          <div class="art">
+            <svg viewBox="0 0 400 320" aria-label="Balancing a broom on your hand">
+              <line x1="40" y1="300" x2="360" y2="300" stroke="#2a3557" stroke-width="4"/>
+              <g class="broomHand">
+                <g class="broomStick">
+                  <line x1="200" y1="236" x2="200" y2="70" stroke="#c98b4a" stroke-width="9" stroke-linecap="round"/>
+                  <path d="M176 72 L224 72 L236 22 L164 22 Z" fill="#e3b04b"/>
+                  <g stroke="#a7791f" stroke-width="2"><line x1="176" y1="66" x2="168" y2="26"/><line x1="188" y1="66" x2="184" y2="26"/><line x1="200" y1="66" x2="200" y2="26"/><line x1="212" y1="66" x2="216" y2="26"/><line x1="224" y1="66" x2="232" y2="26"/></g>
+                </g>
+                <path d="M168 238 Q168 228 182 228 L218 228 Q232 228 232 238 L232 262 Q232 290 200 290 Q168 290 168 262 Z" fill="#f2c7a0"/>
+                <path d="M168 246 Q150 240 146 226 Q160 224 170 236 Z" fill="#f2c7a0"/>
+              </g>
+              <text x="330" y="70" text-anchor="middle" fill="#ffd23f" font-size="17" font-weight="800" font-family="system-ui, sans-serif">heavy part</text>
+              <text x="330" y="90" text-anchor="middle" fill="#ffd23f" font-size="17" font-weight="800" font-family="system-ui, sans-serif">up high</text>
+              <text x="330" y="112" text-anchor="middle" fill="#9aa5c0" font-size="15" font-family="system-ui, sans-serif">= wants to fall</text>
+              <text x="70" y="250" text-anchor="middle" fill="#9aa5c0" font-size="15" font-family="system-ui, sans-serif">your hand</text>
+              <text x="70" y="270" text-anchor="middle" fill="#9aa5c0" font-size="15" font-family="system-ui, sans-serif">keeps catching it</text>
+            </svg>
+          </div>
+          <div>
+            <div class="kicker">Step 4 of 6 &middot; Balancing</div>
+            <h2>A balancing act</h2>
+            <p>Our rocket sits on a pivot <em>below</em> its middle, so it always wants to tip over.</p>
+            <p>It's like balancing a broom on your hand: your hand keeps moving to stay under it.</p>
+            <p>Here the fan does the catching, by aiming its thrust.</p>
+          </div>
+        </div>
+
+        <!-- 5. Feedback control loop -->
+        <div class="slide">
+          <div class="art">
+            <svg viewBox="0 0 400 330" aria-label="The control loop: sense, think, act, repeat">
+              <circle cx="200" cy="168" r="108" fill="none" stroke="#2a3557" stroke-width="10"/>
+              <circle r="10" fill="#ffd23f">
+                <animateMotion dur="2.4s" repeatCount="indefinite" path="M200,60 A108,108 0 1,1 199.9,60"/>
+              </circle>
+              <g font-family="system-ui, sans-serif" text-anchor="middle" font-weight="900">
+                <g class="loopNode" style="animation-delay:0s"><circle cx="200" cy="60" r="44" fill="#2563eb"/><text x="200" y="67" fill="#fff" font-size="20">SENSE</text></g>
+                <g class="loopNode" style="animation-delay:.8s"><circle cx="294" cy="222" r="44" fill="#7c3aed"/><text x="294" y="229" fill="#fff" font-size="20">THINK</text></g>
+                <g class="loopNode" style="animation-delay:1.6s"><circle cx="106" cy="222" r="44" fill="#16a34a"/><text x="106" y="229" fill="#fff" font-size="20">ACT</text></g>
+                <text x="200" y="160" fill="#ffd23f" font-size="30">200&#215;</text>
+                <text x="200" y="186" fill="#9aa5c0" font-size="16" font-weight="700">every second</text>
+              </g>
+              <g font-family="system-ui, sans-serif" font-size="14" fill="#c7cede" text-anchor="middle">
+                <text x="330" y="60">IMU feels</text><text x="330" y="76">the tilt</text>
+                <text x="330" y="292">computer finds</text><text x="330" y="308">the error</text>
+                <text x="70" y="292">servo aims</text><text x="70" y="308">the fan</text>
+              </g>
+            </svg>
+          </div>
+          <div>
+            <div class="kicker">Step 5 of 6 &middot; Control systems</div>
+            <h2>Sense, think, act. Repeat!</h2>
+            <p><em>Sense:</em> a motion sensor (an IMU, like your inner ear) feels how far it tilts.</p>
+            <p><em>Think:</em> the computer compares the tilt with the goal, straight up. The difference is the <em>error</em>.</p>
+            <p><em>Act:</em> a servo motor swivels the fan to shrink the error. Then it starts over, 200 times a second.</p>
+          </div>
+        </div>
+
+        <!-- 6. PID + the numbers they'll see on the results screen -->
+        <div class="slide">
+          <div class="art">
+            <svg viewBox="0 0 400 300" aria-label="Graph of a rocket standing up: it swings past the goal, then settles">
+              <rect x="50" y="70" width="330" height="80" fill="#2ecc71" fill-opacity="0.12"/>
+              <line x1="50" y1="30" x2="50" y2="262" stroke="#56607a" stroke-width="2"/>
+              <line x1="50" y1="262" x2="380" y2="262" stroke="#56607a" stroke-width="2"/>
+              <line x1="50" y1="110" x2="380" y2="110" stroke="#f4f6fb" stroke-width="3" stroke-dasharray="9 7"/>
+              <g font-family="system-ui, sans-serif" font-size="14" fill="#9aa5c0">
+                <text x="44" y="115" text-anchor="end">goal</text><text x="44" y="236" text-anchor="end">start</text>
+                <text x="380" y="282" text-anchor="end">time &#8594;</text><text x="56" y="26">tilt</text>
+              </g>
+              <path id="pidCurve" class="draw" pathLength="1" fill="none" stroke="#a78bfa" stroke-width="5" stroke-linecap="round"/>
+              <g class="appear1" font-family="system-ui, sans-serif" font-weight="800">
+                <circle id="pidPeak" r="7" fill="none" stroke="#ffd23f" stroke-width="3"/>
+                <text id="pidPeakTxt" fill="#ffd23f" font-size="17">overshoot</text>
+              </g>
+              <g class="appear2" font-family="system-ui, sans-serif" font-weight="800">
+                <line id="pidSettle" y1="40" y2="262" stroke="#2ecc71" stroke-width="3" stroke-dasharray="4 6"/>
+                <text id="pidSettleTxt" y="200" fill="#2ecc71" font-size="17">settling time</text>
+              </g>
+            </svg>
+          </div>
+          <div>
+            <div class="kicker">Step 6 of 6 &middot; The computer's recipe: PID</div>
+            <h2>Present, past, future</h2>
+            <p><em>P (present):</em> the more it leans, the harder it pushes back.</p>
+            <p><em>I (past):</em> if it has been a little off for a while, push a bit more.</p>
+            <p><em>D (future):</em> if it's falling fast, brake early so it doesn't swing too far.</p>
+            <p>After a flight you'll see the <em>overshoot</em> (how far it swung past the goal) and the <em>settling time</em> (how long until it calmed down).</p>
+          </div>
+        </div>
+
+        <!-- 7. Your turn -->
+        <div class="slide">
+          <div class="art">
+            <svg viewBox="0 0 400 300" aria-label="You versus the computer">
+              <circle cx="110" cy="150" r="78" fill="#2ecc71"/>
+              <rect x="70" y="170" width="80" height="26" rx="8" fill="#1d6b40"/><line x1="110" y1="172" x2="124" y2="118" stroke="#e8ecf5" stroke-width="9" stroke-linecap="round"/><circle cx="126" cy="112" r="14" fill="#e8ecf5"/>
+              <circle cx="290" cy="150" r="78" fill="#a78bfa"/>
+              <rect x="258" y="118" width="64" height="64" rx="8" fill="#3b2a78"/><rect x="274" y="134" width="32" height="32" rx="4" fill="#a78bfa"/>
+              <text x="200" y="166" text-anchor="middle" font-size="44" font-weight="900" fill="#f97316" font-family="system-ui, sans-serif">VS</text>
+            </svg>
+          </div>
+          <div>
+            <div class="kicker">Your turn</div>
+            <h2>Can you beat the computer?</h2>
+            <p>Fly it yourself, watch the computer fly, or race it: same time each, and the one who keeps it upright longer wins.</p>
+            <p><em>Press the button</em> to go back to the menu.</p>
+          </div>
+        </div>
+      </div>
+      <div id="dots"></div>
+    </section>
+
+    <!-- ============ RESULTS ============ -->
+    <section class="screen" id="scrResults">
+      <div>
+        <h2 id="resTitle"></h2>
+        <div id="resSub"></div>
+        <div id="result">
+          <div class="row" id="rowYou"><span>You</span><div class="meter"><div></div></div><span class="pct">0%</span></div>
+          <div class="row" id="rowCpu"><span>Computer</span><div class="meter"><div></div></div><span class="pct">0%</span></div>
+        </div>
+        <table id="stats"></table>
+        <div id="best"></div>
+      </div>
+      <div class="chartbox" id="chartResBox">
+        <canvas id="chartRes" aria-label="Graph of the whole flight: tilt and goal over time"></canvas>
+        <div class="legend">
+          <span class="lgYou"><i style="border-color:var(--you)"></i>You</span>
+          <span class="lgCpu"><i style="border-color:var(--cpu)"></i>Computer</span>
+          <span><i style="border-color:#56607a"></i>Landing</span>
+          <span><i class="goal"></i>Goal</span>
+          <span><i class="zone"></i>Upright zone</span>
+        </div>
+        <div id="resNote"></div>
       </div>
     </section>
   </main>
 
-  <footer class="how">
-    <div class="card"><b>1. The fan lifts it</b>A ducted fan blows air down, pushing the rocket up, like a rocket engine.</div>
-    <div class="card"><b>2. Tilting the fan steers it</b>Real rockets swivel ("gimbal") their engines to steer. Your joystick tilts the fan.</div>
-    <div class="card"><b>3. A computer can do it too</b>A motion sensor measures the tilt 200 times a second. A PID controller turns that into fan moves.</div>
-  </footer>
+  <footer id="hint"></footer>
 </div>
 
+<div id="toast"></div>
 <button id="gear" title="Operator panel (o)">&#9881;</button>
 
 <!-- ============ OPERATOR PANEL ============ -->
@@ -300,14 +753,16 @@
     <h3>Exhibit settings (sent on connect, saved in this browser)</h3>
     <div class="grid4">
       <label>exthr: throttle (%)<input id="sThr" type="number" min="1" max="60" step="1" placeholder="required"></label>
-      <label>exman: max visitor (s)<input id="sMan" type="number" min="10" max="300" step="5" value="60"></label>
-      <label>exauto: computer (s)<input id="sAuto" type="number" min="3" max="60" step="1" value="10"></label>
+      <label>exman: You fly, max (s)<input id="sMan" type="number" min="10" max="300" step="5" value="60"></label>
+      <label>exauto: Computer (s)<input id="sAuto" type="number" min="3" max="60" step="1" value="10"></label>
+      <label>excomp: VS, each (s)<input id="sComp" type="number" min="5" max="60" step="1" value="15"></label>
     </div>
+    <label class="check"><input type="checkbox" id="sFlip"> Flip the joystick's left/right in the menu</label>
     <div class="btns" style="margin-top:8px">
       <button class="btn" id="bSendSet">Send settings</button>
     </div>
     <p class="hint">exthr = the throttle that actually holds the rocket up (found by testing; capped at MAX_THROTTLE in the sketch). No default on purpose.
-      exman = the longest a visitor can fly before the computer takes over anyway (they normally press the button sooner).</p>
+      exman = the longest "You fly" can last (they normally press the button sooner). exauto = "Computer flies". excomp = each turn in "You vs computer".</p>
   </section>
 
   <section>
@@ -315,7 +770,9 @@
     <div class="btns">
       <button class="btn go" id="bExOn">Exhibit ON</button>
       <button class="btn" id="bExOff">Exhibit OFF</button>
-      <button class="btn" id="bGo">Start session (go)</button>
+      <button class="btn" data-cmd="go user">go user</button>
+      <button class="btn" data-cmd="go auto">go auto</button>
+      <button class="btn" data-cmd="go both">go both</button>
       <button class="btn warn" id="bStop">Stop (ramp down)</button>
       <button class="btn danger" id="bEstop">E-STOP (instant cut)</button>
     </div>
@@ -360,17 +817,42 @@ const ARM_DEG = 30;          // guard arms at +/-30 deg, = |REST_ARM_DEG| in the
 const FAN_DRAW_SIGN = 1;     // flip if the drawn fan tilts the wrong way vs the real one
 const STALE_MS = 1500;       // no @S line for this long = "no signal"
 const TEENSY_VID = 0x16C0;   // PJRC USB vendor ID (port picker filter)
+const TELE_FIELDS = 24;      // @S fields the current sketch sends (fewer = older sketch)
 
-// What the visitor sees in each state. {big} / {left} filled in by render().
+// Results numbers (worked out here from the 20 Hz telemetry)
+const SETTLE_BAND_DEG = 2;   // "settled" = stays within this of the goal...
+const SETTLE_HOLD_S = 1;     // ...for at least this long before the turn ends
+const STEP_MIN_DEG = 5;      // rise time / overshoot only if it started this far off
+const SS_WINDOW_S = 2;       // steady-state error = average error over the last 2 s
+
+// Menu / screens
+const JOY_ON = 0.55;         // stick past this = one step left / right
+const JOY_OFF = 0.3;         // back under this = ready for the next step
+const JOY_REPEAT_MS = [700, 450];   // held over: first repeat, then every
+const RESULTS_HOLD_MS = 45000;      // results go back to the menu by themselves
+const LEARN_IDLE_MS = 120000;       // "How it works" with nobody there -> menu
+const START_TIMEOUT_MS = 2500;      // 'go' sent but no SPINUP: tell the visitor
+
+// What the visitor sees in each state while it flies. mode-specific text
+// (USER / AUTO / BOTH) overrides the default.
 const VIEW = {
-  NOLINK:  { color: "#5b6472", mode: "Paused",          sub: "Please ask a team member for help." },
-  OFF:     { color: "#5b6472", mode: "Paused",          sub: "Please ask a team member for help." },
-  SLEEP:   { color: "#3b82f6", mode: "Ready to fly",    sub: "Press the joystick button to start the fan.", pulse: true },
-  SPINUP:  { color: "#f5a623", mode: "Fan starting",    sub: "When the bar is full, the joystick is yours. Your job: stand the rocket up!" },
-  MANUAL:  { color: "#2ecc71", mode: "You're flying!",  sub: "Tilt the fan with the stick. Keep the rocket in the green zone. Press the button to let the computer take over." },
-  AUTO:    { color: "#a78bfa", mode: "Computer's turn", sub: "Hands off! Watch the computer catch it. It corrects the fan 200 times a second." },
-  LANDING: { color: "#facc15", mode: "How did you do?", sub: "" },
+  NOLINK:  { color: "#5b6472", mode: "Paused", sub: "Please ask a team member for help." },
+  OFF:     { color: "#5b6472", mode: "Paused", sub: "Please ask a team member for help." },
+  OLD:     { color: "#5b6472", mode: "Paused", sub: "The Teensy has an older sketch. Please ask a team member (re-upload TVCPIDLiveTuning)." },
+  SLEEP:   { color: "#3b82f6", mode: "Ready", sub: "" },
+  SPINUP:  { color: "#f5a623", mode: "Fan starting",
+             sub: { USER: "When the bar is full, the joystick is yours. Your job: stand the rocket up!",
+                    BOTH: "You go first! When the bar is full, stand the rocket up and keep it in the green zone.",
+                    AUTO: "Hands off! When the bar is full, the computer takes control." } },
+  MANUAL:  { color: "#2ecc71", mode: "You're flying!",
+             sub: { USER: "Tilt the fan with the stick. Keep the rocket in the green zone. Press the button when you're done.",
+                    BOTH: "Keep it in the green zone! The computer gets the same time next." } },
+  AUTO:    { color: "#a78bfa", mode: "Computer's turn",
+             sub: { AUTO: "Hands off! Watch it stand the rocket up. It corrects the fan 200 times a second.",
+                    BOTH: "Can it beat you? On the graph, the closer the purple line stays to the goal, the better." } },
+  LANDING: { color: "#facc15", mode: "Landing", sub: "The fan is slowing down and landing the rocket." },
 };
+const PICK = [null, "user", "auto", "both"];   // menu card -> 'go ...'
 
 // ============================================================
 // SMALL HELPERS
@@ -380,6 +862,12 @@ const $ = (id) => document.getElementById(id);
 function store(key, val) { try { localStorage.setItem("tvcx." + key, JSON.stringify(val)); } catch (e) {} }
 function recall(key, dflt) { try { const v = localStorage.getItem("tvcx." + key); return v === null ? dflt : JSON.parse(v); } catch (e) { return dflt; } }
 const todayKey = () => new Date().toISOString().slice(0, 10);
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+
+// Fixed decimals without "-0.0"
+function fmt(x, d) { const s = x.toFixed(d); return /^-0\.?0*$/.test(s) ? s.slice(1) : s; }
+function setText(id, s) { const el = $(id); if (el.textContent !== s) el.textContent = s; }
+function setHTML(id, s) { const el = $(id); if (el.innerHTML !== s) el.innerHTML = s; }
 
 // ---- console log (operator panel) ----
 const logEl = $("log");
@@ -408,78 +896,372 @@ function beep(freq, dur, vol = 0.15) {
   } catch (e) {}
 }
 
+// ---- toast (short message at the top of the screen) ----
+let toastUntil = 0;
+function toast(msg, ms = 4000) { setText("toast", msg); $("toast").classList.add("on"); toastUntil = performance.now() + ms; }
+
 // ============================================================
 // TELEMETRY (from the Teensy, or from the demo simulator)
 // ============================================================
 // @S,ms,state,left_ms,tilt,rate,fan_cmd,edf_pct,edf_target,pid,armed,zeroed,
-//    imu,hall,visitor_up_ms,computer_up_ms,manual_ms,auto_ms,exthr,joy_deg
+//    imu,hall,visitor_up_ms,computer_up_ms,visitor_ms,auto_ms,exthr,joy_deg,
+//    mode,btn,ref,joy
+// (Same order as printTelemetry() in the sketch. New fields go at the END.)
 
 let T = null;              // latest telemetry
 let lastTeleAt = 0;        // performance.now() of the latest @S
 let prevState = null;
-let resultShown = null;    // {you, cpu, ...} shown while LANDING
 
 function parseTelemetry(line) {
   const f = line.split(",");
   if (f.length < 20) return null;
   const n = (i) => parseFloat(f[i]);
-  return {
+  const t = {
     ms: n(1), state: f[2], left: n(3), tilt: n(4), rate: n(5), fan: n(6),
     edf: n(7), edfTarget: n(8), pid: f[9] === "1", armed: f[10] === "1",
     zeroed: f[11] === "1", imu: f[12] === "1", hall: f[13] === "1",
-    upMs: n(14), autoUpMs: n(15), manMs: n(16), autoMs: n(17), exthr: n(18), joy: n(19),
+    upMs: n(14), autoUpMs: n(15), manMs: n(16), autoMs: n(17), exthr: n(18), joyDeg: n(19),
+    old: f.length < TELE_FIELDS,
   };
+  if (!t.old) { t.mode = f[20]; t.btn = n(21); t.ref = n(22); t.joy = n(23); }
+  else { t.mode = "USER"; t.btn = null; t.ref = 0; t.joy = 0; }
+  return t;
 }
 
 function handleLine(line) {
   if (line.startsWith("@S,")) {
     const t = parseTelemetry(line);
     if (!t) return;
+    const prev = prevState;
     T = t;
     lastTeleAt = performance.now();
-    if (t.state !== prevState) onTransition(prevState, t.state);
+    if (t.state !== prev) onTransition(prev, t.state);
     prevState = t.state;
+    record(t);
+    joystickInput(t);
     return;
   }
   if (line.startsWith("@")) return;
-  const cls = /ERROR|EMERGENCY|STOP \(/.test(line) ? "err" : line.startsWith("EXHIBIT") ? "ex" : "";
+  const cls = /ERROR|EMERGENCY|STOP \(|can't start/.test(line) ? "err" : line.startsWith("EXHIBIT") ? "ex" : "";
   log(line, cls);
+  if (line.startsWith("EXHIBIT: can't start") && ui.pending) {
+    toast("Can't start right now: " + line.replace(/^EXHIBIT: can't start,?\s*/, "") + " Please ask a team member.", 6000);
+    ui.pending = null;
+  }
+}
+
+// ============================================================
+// SESSION RECORDING + RESULTS (overshoot, settling time, ...)
+// ============================================================
+
+// One session = what happened from SPINUP to the end of LANDING.
+// samples: { t [s since the first flying sample], tilt, goal, who }
+//   who = MANUAL (the visitor), AUTO (the computer) or LANDING.
+const session = { mode: null, t0: null, samples: [], tHand: null, result: null };
+let chartDirty = true;
+
+function newSession(mode) {
+  session.mode = mode; session.t0 = null; session.samples = []; session.tHand = null; session.result = null;
+  chartDirty = true;
+}
+
+function record(t) {
+  const flying = t.state === "MANUAL" || t.state === "AUTO" || t.state === "LANDING";
+  if (!flying) return;
+  if (!session.mode) newSession(t.mode);           // page opened mid-session
+  if (t.state === "LANDING" && !session.samples.length) return;
+  if (session.t0 === null) session.t0 = t.ms;
+  const last = session.samples[session.samples.length - 1];
+  // In LANDING the sketch slides its goal over to a guard (so the rocket
+  // can't stay balanced when the fan stops). That isn't the flight's goal,
+  // so the graph keeps showing the last flight goal there.
+  const goal = t.state === "LANDING" && last ? last.goal : t.ref;
+  const s = { t: (t.ms - session.t0) / 1000, tilt: t.tilt, goal, who: t.state };
+  if (last && s.t <= last.t) return;               // repeated line
+  session.samples.push(s);
+  if (session.samples.length > 8000) session.samples.shift();   // ~6 min at 20 Hz
+  chartDirty = true;
+}
+
+// Step-response numbers for one turn (the visitor's or the computer's).
+// e = tilt - goal. Times are from the start of the turn.
+function phaseStats(samples) {
+  if (samples.length < 5) return null;
+  const t0 = samples[0].t;
+  const p = samples.map((s) => ({ t: s.t - t0, e: s.tilt - s.goal, abs: s.t }));
+  const e0 = p[0].e, dur = p[p.length - 1].t;
+  const st = { e0, dur, start: samples[0].tilt, rms: Math.sqrt(p.reduce((a, q) => a + q.e * q.e, 0) / p.length) };
+
+  // Rise time (10 % -> 90 % of the way to the goal) and overshoot: only for
+  // a real step, i.e. it started well away from the goal (on a guard).
+  st.step = Math.abs(e0) >= STEP_MIN_DEG;
+  if (st.step) {
+    const sg = Math.sign(e0);
+    const prog = (q) => 1 - q.e / e0;              // 0 at the start, 1 at the goal
+    const i10 = p.findIndex((q) => prog(q) >= 0.1), i90 = p.findIndex((q) => prog(q) >= 0.9);
+    st.rise = i10 >= 0 && i90 >= 0 ? p[i90].t - p[i10].t : null;
+    const ic = p.findIndex((q) => sg * q.e <= 0);   // first time it reaches the goal
+    st.reached = ic >= 0;
+    if (st.reached) {
+      let k = ic;
+      for (let i = ic; i < p.length; i++) if (-sg * p[i].e > -sg * p[k].e) k = i;
+      st.over = Math.max(0, -sg * p[k].e);           // deg past the goal
+      st.overPct = 100 * st.over / Math.abs(e0);
+      st.peakAt = p[k].abs; st.peakTilt = samples[k].tilt;
+    }
+  }
+  // Settling time: after the last moment it was outside +/- SETTLE_BAND_DEG,
+  // as long as it then stayed inside for SETTLE_HOLD_S before the turn ended.
+  let last = -1;
+  for (let i = 0; i < p.length; i++) if (Math.abs(p[i].e) > SETTLE_BAND_DEG) last = i;
+  if (last === -1) st.settle = 0;
+  else if (last < p.length - 1 && dur - p[last + 1].t >= SETTLE_HOLD_S) st.settle = p[last + 1].t;
+  else st.settle = null;
+  if (st.settle !== null) st.settleAt = t0 + st.settle;
+  // Steady-state error: average error over the last SS_WINDOW_S, once settled
+  if (st.settle !== null) {
+    const tail = p.filter((q) => q.t >= dur - SS_WINDOW_S);
+    st.ss = tail.reduce((a, q) => a + q.e, 0) / tail.length;
+  } else st.ss = null;
+  st.t0 = t0;
+  return st;
+}
+
+function computeResults() {
+  if (!T) return null;
+  const S = session.samples, mode = session.mode || T.mode;
+  const you = S.filter((s) => s.who === "MANUAL"), cpu = S.filter((s) => s.who === "AUTO");
+  const r = { mode };
+  if (mode !== "AUTO") r.you = { pct: T.manMs > 0 ? T.upMs / T.manMs : 0, secs: T.manMs / 1000, upS: T.upMs / 1000, st: phaseStats(you) };
+  if (mode !== "USER") r.cpu = { pct: T.autoMs > 0 ? T.autoUpMs / T.autoMs : 0, secs: T.autoMs / 1000, upS: T.autoUpMs / 1000, st: phaseStats(cpu) };
+  return r;
 }
 
 function onTransition(from, to) {
+  const now = performance.now();
+  if (to === "SPINUP") { newSession(T.mode); ui.pending = null; beep(700, 0.2); }
   if (to === "MANUAL") beep(990, 0.45, 0.2);
-  if (to === "AUTO") { beep(660, 0.15); setTimeout(() => beep(440, 0.3), 170); }
-  // Score: the session's counters are final once AUTO has ended
-  if (to === "LANDING" && from === "AUTO" && T) {
-    const you = T.manMs > 0 ? T.upMs / T.manMs : 0;
-    const cpu = T.autoMs > 0 ? T.autoUpMs / T.autoMs : 0;
-    resultShown = { you, cpu, upS: T.upMs / 1000, manS: T.manMs / 1000 };
-    recordScore(you);
+  if (to === "AUTO") {
+    beep(660, 0.15); setTimeout(() => beep(440, 0.3), 170);
+    if (from === "MANUAL" && session.samples.length) session.tHand = session.samples[session.samples.length - 1].t;
+  }
+  // The session's counters are final once the flying part has ended
+  if (to === "LANDING" && (from === "MANUAL" || from === "AUTO")) {
+    session.result = computeResults();
+    ui.screen = "results"; ui.resultsAt = now;
+    buildResults(session.result);
+    if (session.result.you) recordScore(session.result);
     beep(523, 0.15); setTimeout(() => beep(659, 0.15), 160); setTimeout(() => beep(784, 0.35), 320);
   }
-  if (to !== "LANDING") resultShown = null;
+  if (to === "SLEEP") {
+    if (from === "LANDING" && session.result) ui.resultsAt = now;   // hold the results a while
+    else if (from === "SPINUP" || from === "MANUAL" || from === "AUTO") {
+      session.result = null; ui.screen = "menu";
+      toast("The flight was stopped. Please try again, or ask a team member.");
+    } else if (ui.screen !== "learn") ui.screen = "menu";
+  }
+  if (to === "OFF" && ui.screen !== "learn") ui.screen = "menu";
 }
 
 // ---- today's stats (this browser only) ----
 function getToday() {
   const d = recall("today", null);
-  return d && d.date === todayKey() ? d : { date: todayKey(), sessions: 0, best: 0 };
+  return d && d.date === todayKey() ? Object.assign({ vsGames: 0, vsWins: 0 }, d) : { date: todayKey(), sessions: 0, best: 0, vsGames: 0, vsWins: 0 };
 }
-function recordScore(frac) {
+function recordScore(r) {
   const d = getToday();
   d.sessions += 1;
-  d.isBest = frac > d.best;
-  d.best = Math.max(d.best, frac);
+  d.isBest = r.you.pct > d.best;
+  d.best = Math.max(d.best, r.you.pct);
+  if (r.cpu) { d.vsGames += 1; if (r.you.pct > r.cpu.pct + 0.02) d.vsWins += 1; }
   store("today", d);
   renderToday();
 }
 function renderToday() {
   const d = getToday();
-  $("today").textContent = `${d.date}: ${d.sessions} visitor sessions, best ${Math.round(d.best * 100)}% upright.`;
+  $("today").textContent = `${d.date}: ${d.sessions} visitor flights, best ${Math.round(d.best * 100)}% upright. ` +
+    `You vs computer: visitors won ${d.vsWins} of ${d.vsGames}.`;
 }
 
 // ============================================================
-// DRAWING
+// RESULTS SCREEN
+// ============================================================
+
+function verdictYou(frac) {
+  if (frac >= 0.9) return "Rocket scientist!";
+  if (frac >= 0.6) return "Great flying!";
+  if (frac >= 0.3) return "Nice try!";
+  return "Tough one!";
+}
+
+// Rows of the numbers table: label, kid-friendly explanation, value, unit,
+// whether smaller is better (for the star in "You vs computer").
+function statRows() {
+  const s1 = (v) => (v === null || v === undefined ? null : v);
+  return [
+    { name: "Time upright", why: "in the green zone", get: (x) => x.pct * 100, f: (v) => `${Math.round(v)}%`, low: false },
+    { name: "Rise time", why: "how fast it stood up", get: (x) => (x.st && x.st.step ? s1(x.st.rise) : null), f: (v) => `${v.toFixed(2)} s`, low: true,
+      none: (x) => (!x.st ? "" : !x.st.step ? "started near the goal" : "never stood up") },
+    { name: "Overshoot", why: "how far it swung past the goal", get: (x) => (x.st && x.st.step && x.st.reached ? x.st.over : null), f: (v) => `${v.toFixed(1)}°`, low: true,
+      none: (x) => (!x.st ? "" : !x.st.step ? "started near the goal" : "never reached the goal") },
+    { name: "Settling time", why: `until it stayed within ±${SETTLE_BAND_DEG}°`, get: (x) => (x.st ? s1(x.st.settle) : null), f: (v) => `${v.toFixed(1)} s`, low: true,
+      none: () => "didn't settle" },
+    { name: "Steady-state error", why: "how far off it ended up", get: (x) => (x.st && x.st.ss !== null ? Math.abs(x.st.ss) : null), f: (v) => `${v.toFixed(1)}°`, low: true,
+      none: () => "didn't settle" },
+    { name: "Average error", why: "RMS: smaller is steadier", get: (x) => (x.st ? x.st.rms : null), f: (v) => `${v.toFixed(1)}°`, low: true, none: () => "" },
+  ];
+}
+
+function buildResults(r) {
+  if (!r) return;
+  const both = r.you && r.cpu;
+  let title, sub;
+  if (both) {
+    const dy = r.you.pct - r.cpu.pct;
+    title = Math.abs(dy) <= 0.02 ? "It's a tie!" : dy > 0 ? "You beat the computer!" : "The computer wins!";
+    sub = dy > 0.02 ? "Amazing! Most people can't do that." : "Computers react in a few thousandths of a second; people take about a fifth of a second.";
+  } else if (r.you) {
+    title = verdictYou(r.you.pct);
+    sub = `You kept it upright ${r.you.upS.toFixed(1)} of ${r.you.secs.toFixed(1)} seconds.` + (r.you.pct < 0.6 ? " It's harder than it looks!" : "");
+  } else {
+    const st = r.cpu.st;
+    title = "The computer's flight";
+    sub = st && st.step && st.rise !== null && st.settle !== null
+      ? `It stood the rocket up in ${st.rise.toFixed(1)} s and was steady (within ±${SETTLE_BAND_DEG}°) after ${st.settle.toFixed(1)} s.`
+      : `It kept the rocket upright ${Math.round(r.cpu.pct * 100)}% of the time.`;
+  }
+  setText("resTitle", title);
+  setText("resSub", sub);
+  $("rowYou").classList.toggle("hide", !r.you);
+  $("rowCpu").classList.toggle("hide", !r.cpu);
+  for (const [row, x] of [["rowYou", r.you], ["rowCpu", r.cpu]]) {
+    const bar = $(row).querySelector(".meter > div");
+    bar.style.width = "0%";
+    if (x) { setText2("#" + row + " .pct", Math.round(x.pct * 100) + "%"); requestAnimationFrame(() => requestAnimationFrame(() => (bar.style.width = Math.round(x.pct * 100) + "%"))); }
+  }
+  // numbers table
+  const cols = [r.you && ["You", r.you], r.cpu && ["Computer", r.cpu]].filter(Boolean);
+  let html = "<thead><tr><th></th>" + cols.map((c) => `<th>${c[0]}</th>`).join("") + "</tr></thead><tbody>";
+  for (const row of statRows()) {
+    const vals = cols.map((c) => row.get(c[1]));
+    let best = -1;
+    if (both && vals[0] !== null && vals[1] !== null && Math.abs(vals[0] - vals[1]) > 1e-6) best = (vals[0] < vals[1]) === row.low ? 0 : 1;
+    html += `<tr><td>${row.name}<small>${row.why}</small></td>` + vals.map((v, i) =>
+      v === null ? `<td>&mdash;<small>${row.none ? row.none(cols[i][1]) : ""}</small></td>` : `<td class="${i === best ? "win" : ""}">${row.f(v)}</td>`).join("") + "</tr>";
+  }
+  $("stats").innerHTML = html + "</tbody>";
+  const d = getToday();
+  setText("best", r.you ? (d.isBest && d.sessions > 1 ? "New best score today!" : `Best today: ${Math.round(d.best * 100)}%`) : "");
+  // note under the graph: what the marks mean
+  const ann = (r.cpu || r.you).st;
+  const bits = [];
+  if (ann && ann.step && ann.reached) bits.push("the yellow circle is the overshoot");
+  if (ann && ann.settle !== null && ann.settle > 0) bits.push(`the green line is where it settled (stayed within ±${SETTLE_BAND_DEG}°)`);
+  setText("resNote", bits.length ? "On the graph, " + bits.join(", and ") + "." : "");
+  document.querySelectorAll("#chartResBox .lgYou").forEach((e) => e.classList.toggle("hide", !r.you));
+  document.querySelectorAll("#chartResBox .lgCpu").forEach((e) => e.classList.toggle("hide", !r.cpu));
+  chartDirty = true;
+}
+function setText2(sel, s) { const el = document.querySelector(sel); if (el.textContent !== s) el.textContent = s; }
+
+// ============================================================
+// GRAPH: tilt vs goal over time (canvas)
+// ============================================================
+
+function niceStep(span, maxTicks) {
+  for (const s of [1, 2, 5, 10, 15, 20, 30, 60, 120]) if (span / s <= maxTicks) return s;
+  return 300;
+}
+
+// o: { xMax, tHand, ann: phase stats to mark (overshoot / settling) }
+function drawChart(cv, samples, o) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !h) return;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const g = cv.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  const fs = clamp(h / 16, 11, 18);
+  const L = fs * 3.4, R = fs * 1.6, TOP = fs * 1.4, B = fs * 2.2;
+  const pw = w - L - R, ph = h - TOP - B;
+  const yMin = -35, yMax = 35;
+  const tEnd = samples.length ? samples[samples.length - 1].t : 0;
+  const xMax = Math.max(o.xMax || 0, tEnd, 5);
+  const X = (t) => L + (t / xMax) * pw, Y = (d) => TOP + ((yMax - clamp(d, yMin, yMax)) / (yMax - yMin)) * ph;
+
+  g.font = `${fs}px system-ui, sans-serif`;
+  // upright zone
+  g.fillStyle = "rgba(46,204,113,0.13)";
+  g.fillRect(L, Y(UPRIGHT_DEG), pw, Y(-UPRIGHT_DEG) - Y(UPRIGHT_DEG));
+  // grid + labels
+  g.strokeStyle = "#2a3557"; g.lineWidth = 1; g.fillStyle = "#9aa5c0";
+  g.textAlign = "right"; g.textBaseline = "middle";
+  for (let d = -30; d <= 30; d += 15) {
+    g.beginPath(); g.moveTo(L, Y(d)); g.lineTo(L + pw, Y(d)); g.stroke();
+    g.fillText(`${d}°`, L - 6, Y(d));
+  }
+  g.textAlign = "center"; g.textBaseline = "top";
+  const xs = niceStep(xMax, Math.max(3, Math.floor(pw / (fs * 5))));
+  for (let t = 0; t <= xMax + 1e-6; t += xs) {
+    g.beginPath(); g.moveTo(X(t), TOP + ph); g.lineTo(X(t), TOP + ph + 5); g.stroke();
+    g.fillText(`${t} s`, X(t), TOP + ph + 7);
+  }
+  g.textAlign = "left"; g.textBaseline = "bottom";
+  g.fillText("tilt", 4, TOP - 2);
+  // hand-over line
+  if (o.tHand !== null && o.tHand !== undefined) {
+    g.strokeStyle = "#f4f6fb88"; g.setLineDash([4, 5]); g.lineWidth = 2;
+    g.beginPath(); g.moveTo(X(o.tHand), TOP); g.lineTo(X(o.tHand), TOP + ph); g.stroke(); g.setLineDash([]);
+    g.fillStyle = "#c7cede"; g.textAlign = "left"; g.textBaseline = "top";
+    g.fillText("computer's turn", X(o.tHand) + 5, TOP + 2);
+  }
+  if (!samples.length) return;
+  // goal (dashed)
+  g.strokeStyle = "#f4f6fb"; g.lineWidth = 2; g.setLineDash([8, 6]);
+  g.beginPath();
+  samples.forEach((s, i) => { if (i === 0) g.moveTo(X(s.t), Y(s.goal)); else { g.lineTo(X(s.t), Y(samples[i - 1].goal)); g.lineTo(X(s.t), Y(s.goal)); } });
+  g.stroke(); g.setLineDash([]);
+  // tilt, coloured by who's flying
+  const COL = { MANUAL: "#2ecc71", AUTO: "#a78bfa", LANDING: "#56607a" };
+  g.lineWidth = 3.5; g.lineJoin = "round";
+  let i = 0;
+  while (i < samples.length) {
+    const who = samples[i].who;
+    g.strokeStyle = COL[who] || "#9aa5c0";
+    g.beginPath(); g.moveTo(X(samples[Math.max(0, i - 1)].t), Y(samples[Math.max(0, i - 1)].tilt));
+    while (i < samples.length && samples[i].who === who) { g.lineTo(X(samples[i].t), Y(samples[i].tilt)); i++; }
+    g.stroke();
+  }
+  // marks: overshoot peak, settling time
+  const a = o.ann;
+  if (a && a.step && a.reached && a.over > 0.3) {
+    g.strokeStyle = "#ffd23f"; g.lineWidth = 3;
+    g.beginPath(); g.arc(X(a.peakAt), Y(a.peakTilt), 8, 0, 2 * Math.PI); g.stroke();
+    g.fillStyle = "#ffd23f"; g.textAlign = "left"; g.textBaseline = a.peakTilt >= 0 ? "bottom" : "top";
+    g.fillText(`overshoot ${a.over.toFixed(1)}°`, X(a.peakAt) + 10, Y(a.peakTilt) + (a.peakTilt >= 0 ? -6 : 6));
+  }
+  if (a && a.settle !== null && a.settle > 0) {
+    const x = X(a.settleAt);
+    g.strokeStyle = "#2ecc71"; g.lineWidth = 2; g.setLineDash([3, 5]);
+    g.beginPath(); g.moveTo(x, TOP); g.lineTo(x, TOP + ph); g.stroke(); g.setLineDash([]);
+    g.fillStyle = "#2ecc71"; g.textAlign = "left"; g.textBaseline = "bottom";
+    g.fillText(`settled at ${a.settle.toFixed(1)} s`, x + 5, TOP + ph - 4);
+  }
+}
+
+// How long the graph's time axis is while it flies, so the line doesn't
+// rescale every second: the planned length of the session.
+function plannedSeconds() {
+  if (!T) return 10;
+  const tEnd = session.samples.length ? session.samples[session.samples.length - 1].t : 0;
+  if (session.mode === "AUTO") return T.autoMs / 1000;
+  if (session.mode === "BOTH") return 2 * T.autoMs / 1000;
+  return Math.max(15, Math.ceil((tEnd + 5) / 15) * 15);   // "You fly": grows in 15 s steps
+}
+
+// ============================================================
+// ROCKET DRAWING
 // ============================================================
 
 function polar(r, deg) { const a = deg * Math.PI / 180; return [r * Math.sin(a), -r * Math.cos(a)]; }
@@ -495,111 +1277,225 @@ function polar(r, deg) { const a = deg * Math.PI / 180; return [r * Math.sin(a),
     const el = $(id);
     el.setAttribute("x1", cx + side * 30); el.setAttribute("y1", 172); el.setAttribute("x2", cx); el.setAttribute("y2", cy);
   }
+  // "How it works" slide 6: an underdamped step response (zeta 0.3), -30 deg -> goal
+  const pts = [], z = 0.3, wn = 14, wd = wn * Math.sqrt(1 - z * z);
+  let peak = { y: 1e9 };
+  for (let k = 0; k <= 160; k++) {
+    const t = k / 160, th = -30 * Math.exp(-z * wn * t) * (Math.cos(wd * t) + (z / Math.sqrt(1 - z * z)) * Math.sin(wd * t));
+    const x = 60 + t * 310, y = 110 - 4 * th;
+    pts.push(`${k ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`);
+    if (y < peak.y) peak = { x, y };
+  }
+  $("pidCurve").setAttribute("d", pts.join(" "));
+  $("pidPeak").setAttribute("cx", peak.x); $("pidPeak").setAttribute("cy", peak.y);
+  $("pidPeakTxt").setAttribute("x", peak.x + 12); $("pidPeakTxt").setAttribute("y", peak.y - 6);
+  const tSettle = Math.log(2 * Math.sqrt(1 - z * z) / 30) / (-z * wn), xs = 60 + tSettle * 310;
+  $("pidSettle").setAttribute("x1", xs); $("pidSettle").setAttribute("x2", xs);
+  $("pidSettleTxt").setAttribute("x", xs + 8);
 })();
 
-// Fixed decimals without "-0.0"
-function fmt(x, d) { const s = x.toFixed(d); return /^-0\.?0*$/.test(s) ? s.slice(1) : s; }
-
-function setText(id, s) { const el = $(id); if (el.textContent !== s) el.textContent = s; }
-
-function render() {
-  requestAnimationFrame(render);
-  const now = performance.now();
-  const linked = link.kind !== "none";
-  const fresh = T && now - lastTeleAt < STALE_MS;
-  const state = !linked || !fresh ? "NOLINK" : (VIEW[T.state] ? T.state : "OFF");
-  const v = VIEW[state];
-
-  document.documentElement.style.setProperty("--accent", v.color);
-  setText("mode", v.mode);
-  $("mode").classList.toggle("pulse", !!v.pulse);
-
-  // Connection badge
-  const conn = $("conn");
-  conn.className = link.kind === "serial" ? "ok" : link.kind === "demo" ? "demo" : "";
-  setText("connText", link.kind === "serial" ? (fresh ? "Live" : "Connected, no data") : link.kind === "demo" ? "Demo (simulated)" : "Not connected");
-
-  // Big number / sub text / bar / live line
-  let big = "", sub = v.sub, bar = null, live = "";
-  const secs = fresh ? Math.ceil(T.left / 1000) : 0;
-  if (state === "SPINUP") {
-    bar = T.edfTarget > 0 ? T.edf / T.edfTarget : 0;
-    live = "Hands on the joystick...";
-  }
-  if (state === "MANUAL") {
-    big = `${Math.floor(T.manMs / 1000)} s`;            // how long they've been flying
-    const inZone = Math.abs(T.tilt) < UPRIGHT_DEG;
-    live = `Upright: <b>${(T.upMs / 1000).toFixed(1)} s</b>` + (inZone ? "" : "  &mdash; bring it back!");
-    if (T.left > 0 && T.left < 10000) live += `<br>Computer takes over in ${secs} s`;
-  }
-  if (state === "AUTO") {
-    big = String(secs);
-    bar = T.autoMs > 0 ? T.left / T.autoMs : 0;
-  }
-  if (state === "LANDING") {
-    sub = resultShown
-      ? `You kept it upright ${resultShown.upS.toFixed(1)} of ${resultShown.manS.toFixed(1)} seconds. The fan is landing it now.`
-      : "The fan is landing the rocket.";
-  }
-  setText("big", big);
-  setText("sub", sub);
-  $("bar").classList.toggle("hidden", bar === null);
-  if (bar !== null) $("barFill").style.width = (Math.max(0, Math.min(1, bar)) * 100).toFixed(1) + "%";
-  if ($("live").innerHTML !== live) $("live").innerHTML = live;
-
-  // Result card
-  const showResult = state === "LANDING" && resultShown;
-  $("result").classList.toggle("show", !!showResult);
-  if (showResult) {
-    const you = Math.round(resultShown.you * 100), cpu = Math.round(resultShown.cpu * 100);
-    $("rowYou").querySelector(".meter > div").style.width = you + "%";
-    $("rowCpu").querySelector(".meter > div").style.width = cpu + "%";
-    setText2("#rowYou .pct", you + "%");
-    setText2("#rowCpu .pct", cpu + "%");
-    setText("verdict", verdict(resultShown.you));
-    const d = getToday();
-    setText("best", d.isBest && d.sessions > 1 ? "New best score today!" : `Best today: ${Math.round(d.best * 100)}%`);
-  } else {
-    $("rowYou").querySelector(".meter > div").style.width = "0%";
-    $("rowCpu").querySelector(".meter > div").style.width = "0%";
-  }
-
-  // Rocket drawing
+function drawRocket(fresh) {
   const tilt = fresh ? T.tilt : -ARM_DEG;
   const fan = fresh ? T.fan : 0;
   const edf = fresh ? T.edf : 0;
   $("rocket").setAttribute("transform", `rotate(${(-tilt).toFixed(2)})`);   // tilt -30 = leaning right
   $("edf").setAttribute("transform", `translate(0,62) rotate(${(FAN_DRAW_SIGN * fan).toFixed(1)})`);
   // Flame: grows with throttle (full size from 40 %), gone when the EDF is off.
-  // Full length 80 units ends about at the ground line when upright.
   const k = Math.min(1, edf / 40);
   $("flame").setAttribute("transform", `translate(0,30) scale(${(0.7 + 0.3 * k).toFixed(3)},${(edf > 0.5 ? 0.15 + 0.65 * k : 0).toFixed(3)})`);
   $("body").setAttribute("stroke", Math.abs(tilt) < UPRIGHT_DEG ? "#2ecc71" : "#f5a623");
   setText("rTilt", fresh ? `${fmt(T.tilt, 1)}°` : "--");
+  setText("rGoal", fresh ? `${fmt(T.ref, 0)}°` : "--");
   setText("rFan", fresh ? `${fmt(T.fan, 0)}°` : "--");
   setText("rThr", fresh ? `${fmt(T.edf, 0)}%` : "--");
-
-  renderOpStatus(fresh);
 }
-function setText2(sel, s) { const el = document.querySelector(sel); if (el.textContent !== s) el.textContent = s; }
 
-function verdict(frac) {
-  if (frac >= 0.9) return "Rocket scientist! Nearly as steady as the computer.";
-  if (frac >= 0.6) return "Great flying!";
-  if (frac >= 0.3) return "Nice try! It's harder than it looks.";
-  return "Tough one! That's why rockets use computers.";
+// ============================================================
+// MENU / SLIDES / INPUT
+// ============================================================
+
+const ui = {
+  screen: "menu",     // menu | learn | results: what to show while the Teensy waits (SLEEP)
+  shown: "paused",    // the screen actually on display (set by render)
+  sel: 0,             // highlighted menu card
+  slide: 0,
+  lastInputAt: 0,
+  resultsAt: 0,
+  pending: null,      // { pick, at } after sending 'go ...'
+  joyArmed: true, joyDir: 0, joyNext: 0, lastBtn: null,
+};
+const cards = Array.from(document.querySelectorAll(".mcard"));
+const slides = Array.from(document.querySelectorAll(".slide"));
+$("dots").innerHTML = slides.map(() => "<i></i>").join("");
+
+// The visitor's three inputs: "left", "right", "press". They come from the
+// joystick (via telemetry), the keyboard, or a mouse click.
+function input(kind) {
+  ui.lastInputAt = performance.now();
+  const scr = ui.shown;
+  if (scr === "menu") {
+    if (kind === "left" && ui.sel > 0) { ui.sel--; beep(520, 0.05, 0.08); }
+    else if (kind === "right" && ui.sel < cards.length - 1) { ui.sel++; beep(520, 0.05, 0.08); }
+    else if (kind === "press") pick(ui.sel);
+  } else if (scr === "learn") {
+    if (kind === "left") { if (ui.slide > 0) ui.slide--; else leaveLearn(); }
+    else if (ui.slide < slides.length - 1) ui.slide++;
+    else if (kind === "press") leaveLearn();
+    beep(600, 0.05, 0.08);
+  } else if (scr === "results") {
+    if (kind === "press" && T && T.state === "SLEEP") { ui.screen = "menu"; beep(600, 0.05, 0.08); }
+  }
+}
+
+function pick(i) {
+  ui.sel = i;
+  if (i === 0) { ui.screen = "learn"; ui.slide = 0; beep(880, 0.08, 0.1); return; }
+  if (ui.pending) return;
+  if (!T || T.state !== "SLEEP") { toast("Wait a moment, the rocket isn't ready yet."); return; }
+  ui.pending = { pick: i, at: performance.now() };
+  beep(880, 0.08, 0.1);
+  send("go " + PICK[i]);
+}
+
+function leaveLearn() { ui.screen = "menu"; ui.sel = 0; }
+
+// Joystick through the telemetry. Only while the Teensy waits (SLEEP): in a
+// flight the stick and the button belong to the flight.
+function joystickInput(t) {
+  if (t.old) return;
+  const presses = ui.lastBtn === null || t.btn < ui.lastBtn ? 0 : t.btn - ui.lastBtn;   // first line / Teensy reset: no press
+  ui.lastBtn = t.btn;
+  const menuTime = t.state === "SLEEP";
+  if (menuTime && presses > 0) input("press");
+  const x = (recall("flipMenu", false) ? -1 : 1) * t.joy, now = performance.now();
+  if (Math.abs(x) < JOY_OFF) { ui.joyArmed = true; ui.joyDir = 0; return; }
+  if (Math.abs(x) < JOY_ON) return;
+  const dir = x > 0 ? 1 : -1;
+  if (ui.joyArmed || dir !== ui.joyDir) {
+    ui.joyArmed = false; ui.joyDir = dir; ui.joyNext = now + JOY_REPEAT_MS[0];
+    if (menuTime) input(dir > 0 ? "right" : "left");
+  } else if (now >= ui.joyNext) {
+    ui.joyNext = now + JOY_REPEAT_MS[1];
+    if (menuTime && ui.shown === "menu") input(dir > 0 ? "right" : "left");   // auto-repeat in the menu only
+  }
+}
+
+cards.forEach((c, i) => (c.onclick = () => { ui.lastInputAt = performance.now(); if (ui.shown === "menu") pick(i); }));
+$("bLearnPaused").onclick = () => { ui.screen = "learn"; ui.slide = 0; ui.lastInputAt = performance.now(); };
+$("dots").onclick = () => input("right");
+$("slides").onclick = () => input("press");
+
+// ============================================================
+// RENDER (every animation frame)
+// ============================================================
+
+function whichScreen(state) {
+  if (state === "NOLINK" || state === "OFF" || state === "OLD") return ui.screen === "learn" ? "learn" : "paused";
+  if (state === "SLEEP") return ui.screen === "results" && session.result ? "results" : ui.screen === "learn" ? "learn" : "menu";
+  if (state === "LANDING" && session.result) return "results";
+  return "flight";
+}
+
+let lastChartDraw = 0;
+function render() {
+  requestAnimationFrame(render);
+  const now = performance.now();
+  const linked = link.kind !== "none";
+  const fresh = !!(T && now - lastTeleAt < STALE_MS);
+  const state = !linked || !fresh ? "NOLINK" : T.old ? "OLD" : (VIEW[T.state] ? T.state : "OFF");
+  const v = VIEW[state];
+  const mode = fresh ? (session.mode || T.mode) : "USER";
+
+  // timeouts
+  if (ui.pending && now - ui.pending.at > START_TIMEOUT_MS) {
+    ui.pending = null;
+    if (state === "SLEEP") toast("The rocket didn't start. Please ask a team member.");
+  }
+  if (ui.screen === "results" && state === "SLEEP" && now - ui.resultsAt > RESULTS_HOLD_MS) ui.screen = "menu";
+  if (ui.screen === "learn" && now - ui.lastInputAt > LEARN_IDLE_MS) leaveLearn();
+  if (toastUntil && now > toastUntil) { $("toast").classList.remove("on"); toastUntil = 0; }
+
+  const scr = whichScreen(state);
+  ui.shown = scr;
+  const ids = { paused: "scrStage", flight: "scrStage", menu: "scrMenu", learn: "scrLearn", results: "scrResults" };
+  for (const id of ["scrStage", "scrMenu", "scrLearn", "scrResults"]) $(id).classList.toggle("on", ids[scr] === id);
+  const accent = scr === "menu" ? cards[ui.sel].style.getPropertyValue("--c") : scr === "learn" ? "#ffd23f" : scr === "results" ? "#facc15" : v.color;
+  document.documentElement.style.setProperty("--accent", accent);
+
+  // Connection badge
+  const conn = $("conn");
+  conn.className = link.kind === "serial" ? "ok" : link.kind === "demo" ? "demo" : "";
+  setText("connText", link.kind === "serial" ? (fresh ? "Live" : "Connected, no data") : link.kind === "demo" ? "Demo (simulated)" : "Not connected");
+
+  // Bottom hint line
+  let hint = "";
+  if (scr === "menu") hint = "&#9664; &#9654; <b>Tilt</b> the joystick to choose &nbsp;&middot;&nbsp; <b>Press</b> the button to start";
+  if (scr === "learn") hint = "&#9664; Tilt back &nbsp;&middot;&nbsp; tilt or <b>press</b> for next &#9654;";
+  if (scr === "results") hint = state === "SLEEP" ? "<b>Press</b> the button for the menu" : "The fan is landing the rocket...";
+  if (scr === "flight" && state === "MANUAL" && mode === "USER") hint = "<b>Press</b> the button when you're done";
+
+  if (scr === "menu") cards.forEach((c, i) => { c.classList.toggle("sel", i === ui.sel); c.classList.toggle("starting", !!ui.pending && ui.pending.pick === i); });
+  if (scr === "learn") {
+    slides.forEach((s, i) => s.classList.toggle("on", i === ui.slide));
+    Array.from($("dots").children).forEach((d, i) => d.classList.toggle("on", i === ui.slide));
+  }
+
+  if (scr === "paused" || scr === "flight") {
+    setText("mode", v.mode);
+    $("mode").classList.toggle("pulse", false);
+    let big = "", sub = typeof v.sub === "string" ? v.sub : (v.sub[mode] || ""), bar = null, live = "";
+    const secs = fresh ? Math.ceil(T.left / 1000) : 0;
+    if (state === "SPINUP") { bar = T.edfTarget > 0 ? T.edf / T.edfTarget : 0; live = mode === "AUTO" ? "" : "Hands on the joystick..."; }
+    if (state === "MANUAL") {
+      big = mode === "BOTH" ? String(secs) : `${Math.floor(T.manMs / 1000)} s`;
+      if (mode === "BOTH") bar = T.manMs + T.left > 0 ? T.left / (T.manMs + T.left) : 0;
+      const inZone = Math.abs(T.tilt) < UPRIGHT_DEG;
+      live = `Upright: <b>${(T.upMs / 1000).toFixed(1)} s</b>` + (inZone ? "" : "  &mdash; bring it back!");
+      if (mode === "USER" && T.left > 0 && T.left < 10000) live += `<br>Time's up in ${secs} s`;
+    }
+    if (state === "AUTO") {
+      big = String(secs);
+      bar = T.autoMs > 0 ? T.left / T.autoMs : 0;
+      live = `Upright: <b>${(T.autoUpMs / 1000).toFixed(1)} s</b>`;
+    }
+    setText("big", big);
+    setText("sub", sub);
+    $("bar").classList.toggle("hidden", bar === null);
+    if (bar !== null) $("barFill").style.width = (clamp(bar, 0, 1) * 100).toFixed(1) + "%";
+    setHTML("live", live);
+    $("bLearnPaused").style.display = scr === "paused" ? "" : "none";
+    const showChart = scr === "flight" && session.samples.length > 0;
+    $("chartLiveBox").classList.toggle("hidden", !showChart);
+    if (showChart) {
+      document.querySelectorAll("#chartLiveBox .lgYou").forEach((e) => e.classList.toggle("hide", mode === "AUTO"));
+      document.querySelectorAll("#chartLiveBox .lgCpu").forEach((e) => e.classList.toggle("hide", mode === "USER"));
+    }
+    drawRocket(fresh);
+    if (showChart && (chartDirty || now - lastChartDraw > 1000) && now - lastChartDraw > 33) {
+      drawChart($("chartLive"), session.samples, { xMax: plannedSeconds(), tHand: session.tHand });
+      chartDirty = false; lastChartDraw = now;
+    }
+  }
+  if (scr === "results" && (chartDirty || now - lastChartDraw > 1000) && now - lastChartDraw > 33) {
+    const r = session.result;
+    drawChart($("chartRes"), session.samples, { xMax: 0, tHand: session.tHand, ann: r && (r.cpu || r.you) ? (r.cpu || r.you).st : null });
+    chartDirty = false; lastChartDraw = now;
+  }
+  setHTML("hint", hint);
+  renderOpStatus(fresh);
 }
 
 function renderOpStatus(fresh) {
   if (!$("op").classList.contains("show")) return;
   const rows = fresh ? [
-    ["state", T.state], ["tilt", fmt(T.tilt, 1) + "°"], ["fan", fmt(T.fan, 1) + "°"],
+    ["state", T.state], ["mode", T.mode], ["tilt", fmt(T.tilt, 1) + "°"], ["goal", fmt(T.ref, 1) + "°"], ["fan", fmt(T.fan, 1) + "°"],
     ["EDF", `${T.edf.toFixed(1)} → ${T.edfTarget.toFixed(1)}%`], ["exthr", T.exthr.toFixed(1) + "%"], ["PID", T.pid ? "on" : "off"],
     ["armed", T.armed ? "YES" : "no"], ["zeroed", T.zeroed ? "yes" : "NO"], ["IMU", T.imu ? "ok" : "FAULT"],
-    ["hall", T.hall ? "on arm" : "-"], ["joy", fmt(T.joy, 1) + "°"], ["left", (T.left / 1000).toFixed(1) + " s"],
+    ["hall", T.hall ? "on arm" : "-"], ["joy", T.old ? "?" : fmt(T.joy, 2)], ["btn", T.old ? "?" : String(T.btn)], ["left", (T.left / 1000).toFixed(1) + " s"],
   ] : [["telemetry", link.kind === "none" ? "not connected" : "none yet (try 'tele on')"]];
-  const html = rows.map(([k, v]) => `<span><span class="k">${k}</span> ${v}</span>`).join("");
-  if ($("opStatus").innerHTML !== html) $("opStatus").innerHTML = html;
+  let html = rows.map(([k, v]) => `<span><span class="k">${k}</span> ${v}</span>`).join("");
+  if (fresh && T.old) html += `<span class="warnbox" style="grid-column:1/-1">OLD SKETCH on the Teensy (no menu fields). Disconnect, re-upload TVCPIDLiveTuning, Connect.</span>`;
+  setHTML("opStatus", html);
   const warn = fresh && T.state === "OFF" ? "Exhibit is OFF on the Teensy: press Exhibit ON." :
                fresh && !T.zeroed ? "Not zeroed: rest it on the right arm, hands off, 'zero'." : "";
   $("bExOn").title = warn;
@@ -672,12 +1568,13 @@ async function closePort() {
   await new Promise((r) => setTimeout(r, 50));     // let readLoop release its lock
   try { await port.close(); } catch (e) {}
   link.port = null; link.writer = null; link.reader = null; link.kind = "none";
+  T = null; prevState = null; ui.lastBtn = null;
 }
 
 function markDisconnected(why) {
   log("Disconnected: " + why, "err");
   link.port = null; link.writer = null; link.reader = null; link.kind = "none";
-  T = null; prevState = null;
+  T = null; prevState = null; ui.lastBtn = null;
 }
 
 // Right after connecting: telemetry on, human status lines off, push settings.
@@ -693,23 +1590,28 @@ function onLinkUp() {
 // ---- settings fields ----
 function readSettings() {
   return { thr: parseFloat($("sThr").value) || 0, man: parseFloat($("sMan").value) || 60,
-           auto: parseFloat($("sAuto").value) || 10 };
+           auto: parseFloat($("sAuto").value) || 10, comp: parseFloat($("sComp").value) || 15 };
 }
 function sendSettings() {
   const s = readSettings();
-  store("settings2", s);
+  store("settings3", s);
+  store("flipMenu", $("sFlip").checked);
   if (s.thr > 0) send("exthr " + s.thr); else log("exthr not set", "err");
   send("exman " + s.man);
   send("exauto " + s.auto);
+  send("excomp " + s.comp);
 }
 (function loadSettings() {
-  // "settings2" since exman became the visitor's MAX time; from the older
-  // "settings" only the throttle carries over.
-  const s = recall("settings2", null) || { thr: (recall("settings", null) || {}).thr };
+  // "settings3" added excomp; older saves keep the throttle, and exman /
+  // exauto from "settings2" (exman meant the visitor's MAX time there too).
+  const s = recall("settings3", null) || recall("settings2", null) || { thr: (recall("settings", null) || {}).thr };
   if (s.thr > 0) $("sThr").value = s.thr;
   if (s.man) $("sMan").value = s.man;
   if (s.auto) $("sAuto").value = s.auto;
+  if (s.comp) $("sComp").value = s.comp;
+  $("sFlip").checked = recall("flipMenu", false);
 })();
+$("sFlip").onchange = () => store("flipMenu", $("sFlip").checked);
 
 // ============================================================
 // DEMO SIMULATOR (no hardware). Same session logic as the sketch's
@@ -720,31 +1622,46 @@ function sendSettings() {
 const demo = {
   timer: null, t: 0,
   th: -ARM_DEG, w: 0, fanAct: 0, fan: 0, edf: 0, target: 0, armed: true, pid: false,
-  state: "OFF", stateT: 0, up: 0, manT: 0, autoUp: 0, thr: 40, man: 60, auto: 10, stick: 0, keys: {},
-  dur(s) { return { MANUAL: this.man, AUTO: this.auto }[s] || 0; },
+  state: "OFF", stateT: 0, mode: "USER", btn: 0, up: 0, manT: 0, autoUp: 0, ref: 0, landTo: 0,
+  thr: 40, man: 60, auto: 10, comp: 15, stick: 0, keys: {},
+  dur(s) { return s === "MANUAL" ? (this.mode === "BOTH" ? this.comp : this.man) : s === "AUTO" ? (this.mode === "BOTH" ? this.comp : this.auto) : 0; },
   enter(s, why) {
     this.state = s; this.stateT = this.t;
     handleLine(`EXHIBIT: ${s}${why ? " (" + why + ")" : ""}`);
     if (s === "OFF" || s === "SLEEP" || s === "LANDING") this.target = 0;
+    if (s === "LANDING") {                           // the computer lands it, leaning onto a guard
+      this.pid = true;
+      this.landTo = this.th > 10 ? 35 : -35;
+      this.ref = this.landTo < 0 ? Math.max(this.th, this.landTo) : Math.min(this.th, this.landTo);
+    } else this.ref = 0;
     if (s === "SPINUP") { this.pid = false; this.target = this.thr; this.up = this.manT = this.autoUp = 0; }
     if (s === "MANUAL") this.pid = false;
     if (s === "AUTO") this.pid = true;
   },
-  press() {
-    if (this.state === "SLEEP") this.enter("SPINUP", "button");
-    else if (this.state === "MANUAL" && this.t - this.stateT >= 1) this.enter("AUTO", "button");
+  press() {                                          // the joystick button
+    this.btn++;
+    if (this.state === "MANUAL" && this.mode === "USER" && this.t - this.stateT >= 1) this.enter("LANDING", "visitor done");
+  },
+  start(m) {
+    if (this.state !== "SLEEP") { handleLine("EXHIBIT: can't start, " + (this.state === "LANDING" ? "still landing (wait for the fan to stop)." : "a session is already running.")); return; }
+    this.mode = m; handleLine("EXHIBIT: mode " + m); this.enter("SPINUP", "go " + m.toLowerCase());
   },
   command(c) {
     const [w, a] = c.trim().toLowerCase().split(/\s+/);
     const v = parseFloat(a);
     if (w === "exhibit" && a === "on") { this.armed = true; this.enter("SLEEP", "exhibit on"); }
     else if (w === "exhibit" && a === "off") this.enter("OFF", "exhibit off");
-    else if (w === "go") this.press();
+    else if (w === "go") {
+      if (this.state === "OFF") handleLine("ERROR: 'exhibit on' first.");
+      else if (!a || a === "user") this.start("USER"); else if (a === "auto") this.start("AUTO"); else if (a === "both") this.start("BOTH");
+      else handleLine("ERROR: go user / go auto / go both");
+    }
     else if (w === "stop") { this.target = 0; handleLine("STOP (command): EDF ramping down to 0%."); }
     else if (w === "estop" || w === "disarm") { this.target = 0; this.edf = 0; this.armed = false; handleLine("EMERGENCY STOP (command)"); }
     else if (w === "exthr" && v > 0) { this.thr = v; if (this.running()) this.target = v; }
     else if (w === "exman" && v > 0) this.man = v;
     else if (w === "exauto" && v > 0) this.auto = v;
+    else if (w === "excomp" && v > 0) this.comp = v;
     else if (["tele", "quiet", "exhibit", "status", "help", "set"].includes(w)) {}
     else handleLine("(demo) '" + c + "' ignored");
   },
@@ -754,11 +1671,12 @@ const demo = {
     const D = Math.PI / 180;
     // throttle ramp, 4 %/s like the sketch
     this.edf += Math.sign(this.target - this.edf) * Math.min(Math.abs(this.target - this.edf), 4 * dt);
-    // controller / joystick (the stick only works in MANUAL, like the sketch)
+    // controller / joystick (the stick only moves the fan in MANUAL, like the sketch)
     const kL = this.keys;
     const want = (kL.ArrowRight ? 1 : 0) - (kL.ArrowLeft ? 1 : 0);
     this.stick += (want - this.stick) * Math.min(1, dt * 6);
-    if (this.pid) this.fan = Math.max(-90, Math.min(90, -2 * this.th - 0.2 * this.w));
+    if (this.state === "LANDING") this.ref += Math.sign(this.landTo - this.ref) * Math.min(Math.abs(this.landTo - this.ref), 30 * dt);
+    if (this.pid) this.fan = Math.max(-90, Math.min(90, -2 * (this.th - this.ref) - 0.2 * this.w));
     else this.fan = this.state === "MANUAL" ? this.stick * 45 : 0;
     // toy pendulum
     this.fanAct += (this.fan - this.fanAct) * Math.min(1, dt / 0.03);
@@ -774,12 +1692,12 @@ const demo = {
     if (this.running() && this.target === 0) { this.enter("SLEEP", "EDF stopped"); return; }
     switch (this.state) {
       case "SLEEP": if (this.edf <= 0) this.pid = false; break;
-      case "SPINUP": if (this.edf >= this.target) this.enter("MANUAL"); break;
+      case "SPINUP": if (this.edf >= this.target) this.enter(this.mode === "AUTO" ? "AUTO" : "MANUAL"); break;
       case "MANUAL":
         this.manT += dt; if (upright) this.up += dt;
-        if (inS >= this.man) this.enter("AUTO", "visitor time limit");
+        if (inS >= this.dur("MANUAL")) this.mode === "BOTH" ? this.enter("AUTO", "computer's turn") : this.enter("LANDING", "visitor time limit");
         break;
-      case "AUTO": if (upright) this.autoUp += dt; if (inS >= this.auto) this.enter("LANDING"); break;
+      case "AUTO": if (upright) this.autoUp += dt; if (inS >= this.dur("AUTO")) this.enter("LANDING"); break;
       case "LANDING": if (this.edf <= 0) this.enter("SLEEP"); break;
     }
   },
@@ -787,8 +1705,8 @@ const demo = {
     const left = Math.max(0, this.dur(this.state) - (this.t - this.stateT)) * 1000;
     handleLine(["@S", Math.round(this.t * 1000), this.state, Math.round(left), this.th.toFixed(2), this.w.toFixed(1),
       this.fan.toFixed(1), this.edf.toFixed(1), this.target.toFixed(1), +this.pid, +this.armed, 1, 1, +(this.th < -ARM_DEG + 1),
-      Math.round(this.up * 1000), Math.round(this.autoUp * 1000), Math.round(this.manT * 1000), this.auto * 1000, this.thr.toFixed(1),
-      (this.state === "MANUAL" ? this.stick * 45 : 0).toFixed(1)].join(","));
+      Math.round(this.up * 1000), Math.round(this.autoUp * 1000), Math.round(this.manT * 1000), Math.round(this.dur("AUTO") * 1000), this.thr.toFixed(1),
+      (this.stick * 90).toFixed(1), this.mode, this.btn, this.ref.toFixed(1), this.stick.toFixed(2)].join(","));
   },
 };
 
@@ -797,8 +1715,9 @@ function startDemo() {
   link.kind = "demo";
   const s = readSettings();
   if (s.thr > 0) demo.thr = s.thr;
-  demo.man = s.man; demo.auto = s.auto;
+  demo.man = s.man; demo.auto = s.auto; demo.comp = s.comp;
   demo.th = -ARM_DEG; demo.w = 0; demo.edf = 0; demo.target = 0; demo.armed = true;
+  ui.lastBtn = null;
   demo.enter("SLEEP", "demo");
   let acc = 0, last = performance.now();
   demo.timer = setInterval(() => {
@@ -811,7 +1730,7 @@ function startDemo() {
 }
 function stopDemo() {
   clearInterval(demo.timer); demo.timer = null;
-  link.kind = "none"; T = null; prevState = null;
+  link.kind = "none"; T = null; prevState = null; ui.lastBtn = null;
   $("bDemo").textContent = "Demo mode: off";
 }
 
@@ -847,10 +1766,9 @@ $("bSound").textContent = "Sound: " + (soundOn ? "on" : "off");
 $("bSendSet").onclick = sendSettings;
 $("bExOn").onclick = () => send("exhibit on");
 $("bExOff").onclick = () => send("exhibit off");
-$("bGo").onclick = () => send("go");
 $("bStop").onclick = () => send("stop");
 $("bEstop").onclick = () => send("estop");
-$("bResetToday").onclick = () => { store("today", { date: todayKey(), sessions: 0, best: 0 }); renderToday(); };
+$("bResetToday").onclick = () => { store("today", { date: todayKey(), sessions: 0, best: 0, vsGames: 0, vsWins: 0 }); renderToday(); };
 document.querySelectorAll("[data-cmd]").forEach((b) => (b.onclick = () => send(b.dataset.cmd)));
 $("cmdForm").onsubmit = (e) => { e.preventDefault(); const c = $("cmdInput").value.trim(); if (c) send(c); $("cmdInput").value = ""; };
 
@@ -858,14 +1776,25 @@ function toggleFullscreen() {
   if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {});
 }
 
+// Keys. Demo mode: Space / arrows act as the joystick hardware (so they go
+// through the same telemetry path as the real thing). Otherwise the arrows
+// and Enter / Space work the menu and slides directly.
 document.addEventListener("keydown", (e) => {
   if (e.target.tagName === "INPUT") return;
-  if (e.key === "o" || e.key === "O") toggleOp();
-  else if (e.key === "f" || e.key === "F") toggleFullscreen();
-  else if (link.kind === "demo") {
-    if (e.key === " ") { e.preventDefault(); demo.press(); }
-    if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); demo.keys[e.key] = true; }
+  if (e.key === "o" || e.key === "O") { toggleOp(); return; }
+  if (e.key === "f" || e.key === "F") { toggleFullscreen(); return; }
+  const isPress = e.key === " " || e.key === "Enter", isArrow = e.key === "ArrowLeft" || e.key === "ArrowRight";
+  if (!isPress && !isArrow) return;
+  e.preventDefault();
+  if (e.target.tagName === "BUTTON") e.target.blur();
+  if (link.kind === "demo") {
+    if (e.key === " ") demo.press();
+    else if (isArrow) demo.keys[e.key] = true;
+    else input("press");
+    return;
   }
+  if (e.repeat && isPress) return;
+  input(isPress ? "press" : e.key === "ArrowLeft" ? "left" : "right");
 });
 document.addEventListener("keyup", (e) => { demo.keys[e.key] = false; });
 
@@ -882,6 +1811,7 @@ if ("serial" in navigator) {
   $("serialHint").innerHTML = '<span class="warnbox">This browser has no Web Serial. Open this page in Chrome or Edge.</span>';
 }
 
+window.__tvc = { ui, session, demo };   // for the automated tests
 renderToday();
 requestAnimationFrame(render);
 </script>

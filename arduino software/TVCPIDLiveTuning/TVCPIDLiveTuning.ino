@@ -213,7 +213,7 @@ const int ESC_MAX_US = 2000;
 
 // Max throttle command. WATCH THE WATT METER: the EDF branch fuse is 15 A.
 // Step up 10, 15, 20 ... and stop raising it around 12 A.
-const float MAX_THROTTLE = 60.0f;
+const float MAX_THROTTLE = 65.0f;
 
 // Ramp: 2 us every 50 ms = 4 % per second, up AND down.
 // Slow ramp-down keeps the fan from back-feeding the PSU when stopping.
@@ -272,7 +272,7 @@ const uint32_t TUNE_MAGIC_V2 = 0x54564332;
 // than we're running. It's built on ESTIMATED mass/inertia/thrust.)
 const Tune TUNE_DEFAULTS = {
   TUNE_MAGIC,
-  2.0f, 0.0f, 0.20f,   // kp, ki, kd
+  8.0f, 0.0f, 0.60f,   // kp, ki, kd
   90.0f,               // limit deg: full LIMIT_MAX_DEG (old proven value was 24)
   45.0f,               // trip deg
   0,                   // trim
